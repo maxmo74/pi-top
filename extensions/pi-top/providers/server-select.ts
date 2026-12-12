@@ -1,4 +1,4 @@
-import type { Runner, ServerProvider } from "../types.ts";
+import type { ServerProvider } from "../types.ts";
 import { createOmlxServer } from "./server-omlx.ts";
 import { createVllmServer } from "./server-vllm.ts";
 import { createLlamaCppServer } from "./server-llamacpp.ts";
@@ -15,10 +15,13 @@ export type ServerKind =
   | "openai"
   | "auto";
 
+/** A concrete server type (excludes "auto"). */
+export type SpecificKind = Exclude<ServerKind, "auto">;
+
 /** Probe a URL and run `test` on the response body. */
 async function probe(url: string, test: (body: string) => boolean): Promise<boolean> {
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(2000) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(2000), redirect: "error" });
     if (!res.ok) return false;
     return test(await res.text());
   } catch {
@@ -34,36 +37,31 @@ const looksOllama = (t: string) => /"version"\s*:/.test(t);
 const looksTgi = (t: string) => t.includes("tgi_");
 const looksOpenai = (t: string) => /"object"\s*:\s*"list"/.test(t) || (/"data"\s*:/.test(t) && /"id"/.test(t));
 
+// One probe per concrete kind. The search ORDER lives in server-discovery.ts,
+// not here — this file only answers "does host:port match this kind?".
+const probes: Record<
+  SpecificKind,
+  { path: string; test: (t: string) => boolean; make: (h: string, p: number) => ServerProvider }
+> = {
+  omlx: { path: "/health", test: looksOmlx, make: createOmlxServer },
+  vllm: { path: "/metrics", test: looksVllm, make: createVllmServer },
+  tgi: { path: "/metrics", test: looksTgi, make: createTgiServer },
+  llamacpp: { path: "/props", test: looksLlama, make: createLlamaCppServer },
+  ollama: { path: "/api/version", test: looksOllama, make: createOllamaServer },
+  openai: { path: "/v1/models", test: looksOpenai, make: createOpenaiServer },
+};
+
 /**
- * Pick a server provider.
- *
- * - Explicit kind: probe that server's signature on host:port; use it only if it
- *   responds with the expected shape.
- * - "auto": probe specific signatures in order (omlx, vllm, tgi, llama.cpp,
- *   ollama), then the generic OpenAI-compatible /v1/models as a last resort, so
- *   the catch-all never shadows a specific server.
- *
- * Returns null if nothing matching is reachable.
+ * Return a provider for `kind` only if `host:port` responds with that server's
+ * signature; otherwise null. Callers that want to search multiple kinds/ports
+ * (see server-discovery.ts) call this once per candidate.
  */
 export async function detectServerProvider(
-  _run: Runner,
   host: string,
   port: number,
-  kind: ServerKind,
+  kind: SpecificKind,
 ): Promise<ServerProvider | null> {
-  const base = `http://${host}:${port}`;
-  const order: ServerKind[] =
-    kind === "auto"
-      ? ["omlx", "vllm", "tgi", "llamacpp", "ollama", "openai"]
-      : [kind];
-
-  for (const k of order) {
-    if (k === "omlx" && (await probe(`${base}/health`, looksOmlx))) return createOmlxServer(host, port);
-    if (k === "vllm" && (await probe(`${base}/metrics`, looksVllm))) return createVllmServer(host, port);
-    if (k === "tgi" && (await probe(`${base}/metrics`, looksTgi))) return createTgiServer(host, port);
-    if (k === "llamacpp" && (await probe(`${base}/props`, looksLlama))) return createLlamaCppServer(host, port);
-    if (k === "ollama" && (await probe(`${base}/api/version`, looksOllama))) return createOllamaServer(host, port);
-    if (k === "openai" && (await probe(`${base}/v1/models`, looksOpenai))) return createOpenaiServer(host, port);
-  }
-  return null;
+  if (host === "::1") host = "[::1]";
+  const p = probes[kind];
+  return (await probe(`http://${host}:${port}${p.path}`, p.test)) ? p.make(host, port) : null;
 }

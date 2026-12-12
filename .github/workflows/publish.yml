@@ -52,7 +52,7 @@ jobs:
 
       - name: Build and test installed release artifact
         run: |
-          node --test scripts/regression.test.mjs
+          node --test scripts/*.test.mjs
           npm pack --pack-destination "$RUNNER_TEMP"
           bash scripts/test-package.sh "$RUNNER_TEMP"/*.tgz
 

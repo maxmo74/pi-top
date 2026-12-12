@@ -36,7 +36,7 @@ pi install npm:@maxmo74/pi-top
 Or from git:
 
 ```bash
-pi install git:github.com/maxmo74/pi-top@v0.6.1
+pi install git:github.com/maxmo74/pi-top@v0.6.2
 ```
 
 Then `/reload` (or restart Pi). For **remote** monitoring you also run the same package as a daemon on the GPU host — see [Remote hardware via the pi-top daemon](#remote-hardware-via-the-pi-top-daemon-no-prometheus):
@@ -71,7 +71,19 @@ For the server section (loaded model, active sessions, KV headroom) run one of t
 | [TGI](https://github.com/huggingface/text-generation-inference) (HF) | `80`/`3000` | `/info` + `/metrics` (`tgi_slot_usage` = KV, queue/batch) |
 | **Any OpenAI-compatible** (LM Studio, MLC-LLM, text-gen-webui, …) | varies | `/v1/models` (model id/count) — generic fallback |
 
-`PI_TOP_SERVER=auto` (default) probes those signatures on `PI_TOP_HOST:PI_TOP_PORT` in order and uses the first match; the generic OpenAI-compatible check runs last so it never shadows a specific server. Point `PI_TOP_PORT` at your server's port (e.g. `11434` for Ollama).
+### Local server discovery
+
+Start Pi on the inference host, or run `pi-top serve` there and point Pi at the daemon. Neither needs a model-server port for a standard local setup. The collector checks **loopback only**, using read-only API signatures (no inference requests or model loads).
+
+| Collector mode | Where discovery happens |
+|---|---|
+| Local Pi | On Pi’s machine. With no port set, check oMLX `18971`, vLLM `8000`, llama.cpp `8080`, Ollama `11434`, TGI `3000`, and OpenAI-compatible `1234`, in that preference order. |
+| Daemon | On the daemon’s machine, using the same defaults when Pi requests metrics. The Pi client contacts only `PI_TOP_REMOTE`. |
+| Prometheus | No server discovery from scrape targets or across ports. Hardware comes from Prometheus; the independent server probe uses the configured host and port (default `localhost:18971`). |
+
+If nothing matches, collection continues and retries discovery with exponential backoff (up to one minute, on poll boundaries). Once selected, only that server is polled. `/pi-top-doctor` explicitly rescans, lists matching endpoints, and keeps the current selection if still available.
+
+To narrow local discovery to Ollama, set `PI_TOP_SERVER=ollama` (or pass `--server ollama` on the daemon). To use a custom port, set `PI_TOP_PORT` or pass `--server-port`: **only that port** is probed. A non-loopback `PI_TOP_HOST` also uses a single endpoint (`18971` unless overridden). There is no LAN scan.
 
 If a source is missing, its section is omitted from the UI and pi-top shows a setup notice.
 
@@ -102,7 +114,7 @@ Set via environment variables before launching Pi:
 | Variable | Default | Meaning |
 |----------|---------|---------|
 | `PI_TOP_HOST` | `localhost` | Server host to probe (local mode; ignored in `PI_TOP_REMOTE` mode) |
-| `PI_TOP_PORT` | `18971` | Server port |
+| `PI_TOP_PORT` | mode-dependent | Pin one server port; see Local server discovery above |
 | `PI_TOP_SERVER` | `auto` | `auto` \| `omlx` \| `vllm` \| `llamacpp` \| `ollama` \| `tgi` \| `openai` |
 | `PI_TOP_INTERVAL` | `5000` | Poll interval (ms) |
 | `PI_TOP_RAM_WARN` | `85` | RAM % for 🟡 |
@@ -219,8 +231,8 @@ The daemon runs the same collectors and serves one merged JSON (`GET /metrics`) 
 | `--host` | `127.0.0.1` | Bind address (keep localhost; tunnel to reach it) |
 | `--port` | `8787` | Port |
 | `--token` | _(none)_ | Require `Authorization: Bearer <token>`. Prefer setting `PI_TOP_REMOTE_TOKEN` on both ends rather than passing a secret on the command line. Non-loopback binds require authentication; use SSH or TLS to protect the token in transit. |
-| `--server` | `auto` | Model server to probe locally: `auto\|omlx\|vllm\|llamacpp` |
-| `--server-port` | `18971` | Model server port to probe |
+| `--server` | `auto` | Model server to probe locally: `auto\|omlx\|vllm\|llamacpp\|ollama\|tgi\|openai` |
+| `--server-port` | auto | Pin a single model-server port instead of checking local defaults |
 
 Run it at boot with systemd/launchd, or behind an SSH tunnel like the Prometheus mode:
 

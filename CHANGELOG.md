@@ -2,6 +2,10 @@
 
 All notable changes to `pi-top` are documented here.
 
+## [0.6.2] - 2026-12-12
+
+- Discover inference servers on known loopback ports in local and daemon modes. Retry when none match, keep the selected endpoint stable, and rescan with `/pi-top-doctor`. Explicit ports and Prometheus mode retain single-endpoint probing.
+
 ## [0.6.1] - 2026-12-12
 
 - Ship the standalone daemon as JavaScript and test the installed tarball before publishing.

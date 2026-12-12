@@ -31,14 +31,15 @@ import { toolExists } from "./detect.ts";
 import { createMacmonHw } from "./providers/hw-mac.ts";
 import { createLinuxHw } from "./providers/hw-linux.ts";
 import { detectAmd } from "./providers/gpu-amd.ts";
-import { detectServerProvider, type ServerKind } from "./providers/server-select.ts";
+import { createDiscovery } from "./providers/server-discovery.ts";
+import { type ServerKind } from "./providers/server-select.ts";
 import { createPrometheusHw } from "./providers/hw-prometheus.ts";
 import { createRemoteProvider } from "./providers/hw-remote.ts";
 import { evaluateRequirements, setupNotice } from "./requirements.ts";
 
 interface Config {
   host: string;
-  port: number;
+  port?: number;
   server: ServerKind;
   intervalMs: number;
   ramWarn: number;
@@ -70,7 +71,7 @@ function envServer(name: string): ServerKind {
 function loadConfig(): Config {
   return {
     host: process.env.PI_TOP_HOST || "localhost",
-    port: envNum("PI_TOP_PORT", 18971),
+    port: process.env.PI_TOP_PORT ? envNum("PI_TOP_PORT", 18971) : undefined,
     server: envServer("PI_TOP_SERVER"),
     intervalMs: envNum("PI_TOP_INTERVAL", 5000),
     ramWarn: envNum("PI_TOP_RAM_WARN", 85),
@@ -110,6 +111,7 @@ export default function (pi: ExtensionAPI) {
 
   const run: Runner = (cmd, args, opts) => pi.exec(cmd, args, opts ?? {});
 
+  const discovery = createDiscovery(cfg.host, cfg.port ?? (cfg.promUrl ? 18971 : undefined), cfg.server);
   const stop = () => {
     generation++;
     pending = undefined;
@@ -120,16 +122,16 @@ export default function (pi: ExtensionAPI) {
     timeout = undefined;
   };
 
-  async function detect(): Promise<void> {
+  async function detect(force = false): Promise<void> {
     const gen = generation;
-    const result = await probeSources();
+    const result = await probeSources(force);
     if (gen !== generation) return;
     hw = result.hw;
     server = result.server;
     Object.assign(caps, result.caps);
   }
 
-  async function probeSources() {
+  async function probeSources(force: boolean) {
     let hw: HwProvider | null = null;
     let server: ServerProvider | null = null;
     const caps: Capabilities = { system: false, gpu: false, server: false, os: "unknown" };
@@ -169,7 +171,7 @@ export default function (pi: ExtensionAPI) {
       caps.gpu = hasNv || hasAmd;
     }
 
-    server = await detectServerProvider(run, cfg.host, cfg.port, cfg.server);
+    server = await discovery.resolve(force);
     caps.server = !!server;
     return { hw, server, caps };
   }
@@ -237,6 +239,12 @@ export default function (pi: ExtensionAPI) {
   }
 
   async function sample(ctx: ExtensionContext, gen: number): Promise<void> {
+    if (!cfg.remoteUrl && !server) {
+      const found = await discovery.resolve();
+      if (gen !== generation) return;
+      server = found;
+      caps.server = !!server;
+    }
     const [hwPart, serverPart] = await Promise.all([
       hw ? hw.collect(run).catch(() => ({})) : Promise.resolve({}),
       server ? server.collect(run).catch(() => ({})) : Promise.resolve({}),
@@ -244,7 +252,12 @@ export default function (pi: ExtensionAPI) {
 
     if (gen !== generation) return; // session was replaced during await
 
-    stale = Boolean((hw && !Object.keys(hwPart).length) || (server && !Object.keys(serverPart).length));
+    if (cfg.remoteUrl && Object.keys(hwPart).length) {
+      caps.server = ['defaultModel','connections','activeRequests','queuedRequests'].some(k => k in hwPart);
+      caps.system = 'cpuUtil' in hwPart || 'ramTotalGB' in hwPart;
+      caps.gpu = 'gpuUtil' in hwPart || 'gpuMemTotalGB' in hwPart;
+    }
+    stale = (!hw && !server) || Boolean((hw && !Object.keys(hwPart).length) || (server && !Object.keys(serverPart).length));
     if (stale) {
       if (ctx.hasUI) {
         ctx.ui.setStatus("pi-top", "⚪ pi-top: source unavailable");
@@ -285,10 +298,6 @@ export default function (pi: ExtensionAPI) {
     if (ctx.hasUI) {
       const notice = setupNotice(evaluateRequirements(caps, cfg));
       if (notice) ctx.ui.notify(notice, "warning");
-    }
-
-    if (!caps.system && !caps.gpu && !caps.server) {
-      return; // nothing to poll; setup notice already shown
     }
 
     const schedule = (delay: number) => {
@@ -360,18 +369,23 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("pi-top-doctor", {
     description: "Diagnose pi-top: detected sources, config, and what to install",
     handler: async (_args, ctx) => {
-      await detect(); // re-probe live
+      await detect(true); // re-probe live
       const reqs = evaluateRequirements(caps, cfg);
       const lines: string[] = [`pi-top doctor (os: ${caps.os})`, "Sources:"];
+      if (!cfg.remoteUrl) lines.push(`Server discovery: ${discovery.describe() || 'no match'}; pin with PI_TOP_SERVER and PI_TOP_PORT.`);
       for (const r of reqs) {
         const mark = r.present ? "✓" : r.required ? "✗" : "·";
         lines.push(`  ${mark} ${r.label}${!r.present && r.hint ? `\n      → ${r.hint}` : ""}`);
       }
       lines.push(
-        `Config: server=${cfg.server} host=${cfg.host} port=${cfg.port} interval=${cfg.intervalMs}ms`,
+        `Config: server=${cfg.server} host=${cfg.host} port=${cfg.port ?? 'auto'} interval=${cfg.intervalMs}ms`,
       );
       if (cfg.remoteUrl) {
         lines.push(`Scope: REMOTE via pi-top daemon (${cfg.remoteUrl}).`);
+        try {
+          const response = await fetch(`${cfg.remoteUrl}/discovery`, { redirect: 'error', signal: AbortSignal.timeout(5000), headers: cfg.remoteToken ? {Authorization: `Bearer ${cfg.remoteToken}`} : {} });
+          if (response.ok) lines.push(`Server discovery (daemon): ${(await response.json()).endpoints || 'no match'}; pin on the daemon with --server and --server-port.`);
+        } catch { /* older or offline daemon */ }
       } else if (cfg.promUrl) {
         lines.push(`Scope: REMOTE hardware via Prometheus (${cfg.promUrl}${cfg.promInstance ? `, instance=~"${cfg.promInstance}"` : ""}).`);
       } else {

@@ -18,7 +18,7 @@ export interface Requirement {
  */
 export function evaluateRequirements(
   caps: Capabilities,
-  cfg: { host: string; port: number; server: ServerKind; promUrl?: string; remoteUrl?: string },
+  cfg: { host: string; port?: number; server: ServerKind; promUrl?: string; remoteUrl?: string },
 ): Requirement[] {
   const reqs: Requirement[] = [];
 
@@ -93,7 +93,7 @@ export function evaluateRequirements(
     : "LLM server";
   reqs.push({
     key: "server",
-    label: `Server (${serverLabel} @ ${cfg.host}:${cfg.port})`,
+    label: `Server (${serverLabel} @ ${cfg.host}:${cfg.port ?? (cfg.promUrl ? 18971 : 'auto')})`,
     present: caps.server,
     required: false,
     hint: `start your ${serverLabel} server, or set PI_TOP_SERVER / PI_TOP_PORT (omlx:18971, vllm:8000, llama.cpp:8080)`,

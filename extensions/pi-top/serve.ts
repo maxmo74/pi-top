@@ -4,8 +4,9 @@ import { toolExists } from "./detect.ts";
 import { createMacmonHw } from "./providers/hw-mac.ts";
 import { createLinuxHw } from "./providers/hw-linux.ts";
 import { detectAmd } from "./providers/gpu-amd.ts";
-import { detectServerProvider, type ServerKind } from "./providers/server-select.ts";
-import type { HwProvider, ServerProvider } from "./types.ts";
+import { createDiscovery } from "./providers/server-discovery.ts";
+import { type ServerKind } from "./providers/server-select.ts";
+import type { HwProvider } from "./types.ts";
 
 /**
  * pi-top daemon — a tiny HTTP server that runs the SAME local collectors the
@@ -23,7 +24,7 @@ export interface ServeOptions {
   port: number;
   token?: string;
   server: ServerKind;
-  serverPort: number;
+  serverPort?: number;
 }
 
 export async function startDaemon(opts: ServeOptions): Promise<http.Server> {
@@ -39,15 +40,10 @@ export async function startDaemon(opts: ServeOptions): Promise<http.Server> {
     const hasAmd = hasNv ? false : await detectAmd(localRunner);
     hw = createLinuxHw(hasNv, hasAmd);
   }
-  const server: ServerProvider | null = await detectServerProvider(
-    localRunner,
-    "127.0.0.1",
-    opts.serverPort,
-    opts.server,
-  );
+  const discovery = createDiscovery("127.0.0.1", opts.serverPort, opts.server);
 
   async function collect(): Promise<Record<string, unknown>> {
-    const hwPart = await hw.collect(localRunner);
+    const [hwPart, server] = await Promise.all([hw.collect(localRunner), discovery.resolve()]);
     const serverPart = server ? await server.collect(localRunner) : {};
     return { v: 1, ts: Date.now(), ...hwPart, ...serverPart };
   }
@@ -59,7 +55,7 @@ export async function startDaemon(opts: ServeOptions): Promise<http.Server> {
       res.end("ok");
       return;
     }
-    if (path === "/metrics") {
+    if (path === "/metrics" || path === "/discovery") {
       if (opts.token) {
         const auth = req.headers.authorization;
         if (auth !== `Bearer ${opts.token}`) {
@@ -69,7 +65,8 @@ export async function startDaemon(opts: ServeOptions): Promise<http.Server> {
         }
       }
       try {
-        const data = await collect();
+        if (path === '/discovery') await discovery.resolve(true);
+        const data = path === '/discovery' ? { endpoints: discovery.describe() } : await collect();
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify(data));
       } catch (e) {
