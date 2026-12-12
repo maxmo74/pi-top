@@ -26,13 +26,14 @@ test('concurrent polls share a sample and an outage does not reset the RAM alert
   const old = process.env.PI_TOP_REMOTE; process.env.PI_TOP_REMOTE='http://localhost:1';
   t.after(()=>{if(old===undefined) delete process.env.PI_TOP_REMOTE; else process.env.PI_TOP_REMOTE=old;});
   let calls=0, offline=false;
-  t.mock.method(globalThis,'fetch',async()=>{calls++;return offline ? new Response(null,{status:503}) : Response.json({v:1,cpuUtil:1,ramPressurePct:99});});
+  t.mock.method(globalThis,'fetch',async()=>{calls++;return offline ? new Response(null,{status:503}) : Response.json({v:1,cpuUtil:1,ramPressurePct:99,gpuUtil:10,gpuPowerW:0.24});});
   const events={},commands={},notes=[],statuses=[];
   extension({on:(k,v)=>events[k]=v,registerCommand:(k,v)=>commands[k]=v.handler});
   const ctx={mode:'tui',hasUI:true,ui:{notify:m=>notes.push(m),setStatus:(_,m)=>statuses.push(m)}};
   await events.session_start({},ctx); t.after(()=>events.session_shutdown({},ctx));
   const poll=()=>commands['pi-top-status']('',ctx);
   await Promise.all([poll(),poll()]); assert.equal(calls,2); // detection + one collection
+  assert.match(statuses.at(-1), /0\.24W/);
   offline=true; await poll(); assert.match(statuses.at(-1),/unavailable/); assert.match(notes.at(-1),/Stale/);
   offline=false; await poll(); assert.equal(notes.filter(m=>m.includes('resource critical')).length,1);
 });

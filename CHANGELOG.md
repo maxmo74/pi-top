@@ -2,6 +2,10 @@
 
 All notable changes to `pi-top` are documented here.
 
+## [0.6.3]
+
+- Show GPU power draw in the footer using the existing sample, including fractional watts below 1 W.
+
 ## [0.6.2] - 2026-12-12
 
 - Discover inference servers on known loopback ports in local and daemon modes. Retry when none match, keep the selected endpoint stable, and rescan with `/pi-top-doctor`. Explicit ports and Prometheus mode retain single-endpoint probing.

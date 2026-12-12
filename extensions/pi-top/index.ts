@@ -207,6 +207,9 @@ export default function (pi: ExtensionAPI) {
     if (caps.system) parts.push(`RAM ${m.ramPressurePct}%`);
     if (caps.gpu && m.gpuMemTotalGB > 0) parts.push(`${m.gpuMemUsedGB.toFixed(0)}/${m.gpuMemTotalGB.toFixed(0)}G`);
     if (caps.gpu && m.gpuTempC > 0) parts.push(`${m.gpuTempC.toFixed(0)}°`);
+    if (caps.gpu && m.gpuPowerW > 0 && Number.isFinite(m.gpuPowerW)) {
+      parts.push(`${m.gpuPowerW.toFixed(m.gpuPowerW < 1 ? 2 : 0)}W`);
+    }
     if (caps.server) parts.push(activity(m));
     return parts.join(" │ ");
   }
