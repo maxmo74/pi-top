@@ -2,6 +2,10 @@
 
 All notable changes to `pi-top` are documented here.
 
+## [0.6.4]
+
+- Prefer Mac system power in the footer and explicitly label GPU-only fallback readings.
+
 ## [0.6.3]
 
 - Show GPU power draw in the footer using the existing sample, including fractional watts below 1 W.

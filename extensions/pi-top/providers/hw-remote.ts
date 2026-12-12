@@ -1,5 +1,5 @@
 import { emptyMetrics, type Runner, type Metrics, type HwProvider } from "../types.ts";
-const numericKeys = new Set([...Object.keys(emptyMetrics()).filter(k => k !== "defaultModel"), "kvUsagePct", "activeRequests", "queuedRequests", "availableModels"]);
+const numericKeys = new Set([...Object.keys(emptyMetrics()).filter(k => k !== "defaultModel"), "systemPowerW", "kvUsagePct", "activeRequests", "queuedRequests", "availableModels"]);
 
 /**
  * Remote hardware+server provider: fetches the JSON produced by the pi-top

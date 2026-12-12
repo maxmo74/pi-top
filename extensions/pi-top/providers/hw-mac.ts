@@ -33,6 +33,7 @@ export function createMacmonHw(): HwProvider {
           gpuMemTotalGB: (mem.ram_total ?? 0) / 2 ** 30,
           gpuTempC: temp.gpu_temp_avg ?? 0,
           gpuPowerW: m.gpu_power ?? 0,
+          ...(Number.isFinite(m.sys_power) && m.sys_power > 0 ? { systemPowerW: m.sys_power } : {}),
         };
       } catch {
         return {};

@@ -30,6 +30,7 @@ export interface Metrics {
   gpuMemTotalGB: number;
   gpuTempC: number;
   gpuPowerW: number;
+  systemPowerW?: number; // macmon sys_power, not AC wall power
   // LLM server
   modelLoaded: number;
   modelTotal: number;
