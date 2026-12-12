@@ -20,7 +20,7 @@ pi-top reads metrics **from the machine Pi itself runs on** (`macmon`, `/proc`, 
 - ✅ **Works:** you run `pi` directly on the box that has the GPU / runs the model server.
 - ❌ **Doesn't reflect the GPU:** you run `pi` on your laptop and connect over SSH to a remote GPU server, or Pi talks to an inference server on another host. In that case pi-top shows your *local* (laptop) machine, not the GPU host.
 
-> For the **remote** case, point pi-top at an **existing Prometheus** (no agent needed) — see [Remote hardware via Prometheus](#remote-hardware-via-prometheus-no-agent). A dedicated remote daemon is a possible future addition. See [Roadmap](#roadmap).
+> For the **remote** case you have two options, both no-agent-on-Pi: read an **existing Prometheus** ([Remote hardware via Prometheus](#remote-hardware-via-prometheus-no-agent)) or run the **pi-top daemon** ([Remote hardware via the pi-top daemon](#remote-hardware-via-the-pi-top-daemon-no-prometheus)).
 
 ## Install
 
@@ -96,6 +96,8 @@ Set via environment variables before launching Pi:
 | `PI_TOP_PROM_URL` | _(unset)_ | Prometheus base URL — if set, **hardware comes from Prometheus** (remote mode) |
 | `PI_TOP_PROM_TOKEN` | _(unset)_ | Optional bearer token for authenticated Prometheus |
 | `PI_TOP_PROM_INSTANCE` | _(unset)_ | Prometheus `instance=~"…"` selector to pick the GPU host |
+| `PI_TOP_REMOTE` | _(unset)_ | pi-top **daemon** URL — if set, hardware **and** server come from it (remote mode) |
+| `PI_TOP_REMOTE_TOKEN` | _(unset)_ | Bearer token matching the daemon's `--token` |
 
 Examples:
 
@@ -178,6 +180,36 @@ ssh -L 9090:localhost:9090 gpuhost     # then PI_TOP_PROM_URL=http://localhost:9
 
 If you must expose Prometheus directly, put it behind a reverse proxy with auth and set `PI_TOP_PROM_TOKEN`.
 
+## Remote hardware via the pi-top daemon (no Prometheus)
+
+If the GPU host is **not** already scraped by Prometheus, run the **pi-top daemon** on it — it's the *same npm package*, just a different entry point. No build, no extra install beyond `macmon` (macOS) or `nvidia-smi` (Linux).
+
+```bash
+# On the GPU / model host (Pi does not need to be installed there):
+npx @maxmo74/pi-top serve --port 8787            # or: npm i -g @maxmo74/pi-top && pi-top serve
+
+# On the Pi machine:
+PI_TOP_REMOTE=http://gpuhost:8787 pi
+```
+
+The daemon runs the same collectors and serves one merged JSON (`GET /metrics`) with **both** hardware and server fields, so it covers everything in one hop. Flags:
+
+| Flag | Default | Meaning |
+|------|---------|---------|
+| `--host` | `127.0.0.1` | Bind address (keep localhost; tunnel to reach it) |
+| `--port` | `8787` | Port |
+| `--token` | _(none)_ | Require `Authorization: Bearer <token>` (set `PI_TOP_REMOTE_TOKEN` to match) |
+| `--server` | `auto` | Model server to probe locally: `auto\|omlx\|vllm\|llamacpp` |
+| `--server-port` | `18971` | Model server port to probe |
+
+Run it at boot with systemd/launchd, or behind an SSH tunnel like the Prometheus mode:
+
+```bash
+ssh -L 8787:localhost:8787 gpuhost     # then PI_TOP_REMOTE=http://localhost:8787
+```
+
+> **Daemon vs Prometheus:** use the **daemon** when the host isn't in Prometheus; use **Prometheus** (`PI_TOP_PROM_URL`) when it already is. They're mutually exclusive; if both are set, the daemon (`PI_TOP_REMOTE`) wins.
+
 ## Architecture (provider pattern)
 
 Adding a new OS, GPU, or server means implementing one small interface — the UI, polling, detection, and alerts stay untouched:
@@ -211,7 +243,7 @@ To add, say, AMD GPU support: add `providers/gpu-amd.ts`, detect `rocm-smi` in `
 - [x] vLLM server provider
 - [x] llama.cpp server provider
 - [x] **Remote hardware via Prometheus** (`PI_TOP_PROM_URL`) — read a host already scraped by Prometheus, no agent
-- [ ] Optional dedicated remote daemon (for hosts not already in Prometheus)
+- [x] **Remote daemon** (`pi-top serve`) — same npm package, different entry; for hosts not already in Prometheus
 - [ ] AMD GPU (`rocm-smi`)
 - [ ] Multi-GPU aggregation / per-GPU breakdown
 - [ ] macOS fallback when `macmon` is absent (`vm_stat` / `sysctl`)

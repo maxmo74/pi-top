@@ -32,6 +32,7 @@ import { createMacmonHw } from "./providers/hw-mac.ts";
 import { createLinuxHw } from "./providers/hw-linux.ts";
 import { detectServerProvider, type ServerKind } from "./providers/server-select.ts";
 import { createPrometheusHw } from "./providers/hw-prometheus.ts";
+import { createRemoteProvider } from "./providers/hw-remote.ts";
 import { evaluateRequirements, setupNotice } from "./requirements.ts";
 
 interface Config {
@@ -47,6 +48,8 @@ interface Config {
   promUrl: string;
   promToken?: string;
   promInstance: string;
+  remoteUrl: string;
+  remoteToken?: string;
 }
 
 function envNum(name: string, def: number): number {
@@ -74,6 +77,8 @@ function loadConfig(): Config {
     promUrl: (process.env.PI_TOP_PROM_URL || "").replace(/\/$/, ""),
     promToken: process.env.PI_TOP_PROM_TOKEN || undefined,
     promInstance: process.env.PI_TOP_PROM_INSTANCE || "",
+    remoteUrl: (process.env.PI_TOP_REMOTE || "").replace(/\/$/, ""),
+    remoteToken: process.env.PI_TOP_REMOTE_TOKEN || undefined,
   };
 }
 
@@ -111,6 +116,18 @@ export default function (pi: ExtensionAPI) {
   async function detect(): Promise<void> {
     const platform = process.platform;
     caps.os = platform === "darwin" ? "darwin" : platform === "linux" ? "linux" : "unknown";
+
+    if (cfg.remoteUrl) {
+      // Remote mode: a pi-top daemon on the GPU host serves hw + server in one JSON.
+      const remote = createRemoteProvider(cfg.remoteUrl, cfg.remoteToken);
+      const probe = await remote.collect(run);
+      hw = remote;
+      server = null; // daemon response already carries server fields
+      caps.system = "cpuUtil" in probe || "ramTotalGB" in probe;
+      caps.gpu = "gpuUtil" in probe || "gpuMemTotalGB" in probe;
+      caps.server = "defaultModel" in probe || "connections" in probe;
+      return;
+    }
 
     if (cfg.promUrl) {
       // Remote mode: read hardware from an existing Prometheus instead of local tools.
@@ -308,7 +325,9 @@ export default function (pi: ExtensionAPI) {
       lines.push(
         `Config: server=${cfg.server} host=${cfg.host} port=${cfg.port} interval=${cfg.intervalMs}ms`,
       );
-      if (cfg.promUrl) {
+      if (cfg.remoteUrl) {
+        lines.push(`Scope: REMOTE via pi-top daemon (${cfg.remoteUrl}).`);
+      } else if (cfg.promUrl) {
         lines.push(`Scope: REMOTE hardware via Prometheus (${cfg.promUrl}${cfg.promInstance ? `, instance=~"${cfg.promInstance}"` : ""}).`);
       } else {
         lines.push(

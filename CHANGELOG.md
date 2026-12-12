@@ -2,6 +2,14 @@
 
 All notable changes to `pi-top` are documented here.
 
+## [0.4.0] - 2026-01-12
+
+### Added
+- **pi-top daemon** — the same npm package, a second entry point. `pi-top serve` (or `npx @maxmo74/pi-top serve`) runs the existing collectors as a tiny HTTP server and serves a merged JSON (`/metrics`, `/health`) with hardware **and** server fields in one hop. For hosts not already in Prometheus.
+- `PI_TOP_REMOTE` / `PI_TOP_REMOTE_TOKEN` — point the Pi extension at a remote daemon; the footer/widget/alerts are unchanged.
+- `bin/pi-top.ts` CLI (native TypeScript, Node ≥ 22.18, no build step); bumped `engines` accordingly.
+- README: daemon setup, flags, and daemon-vs-Prometheus guidance.
+
 ## [0.3.0] - 2026-01-12
 
 ### Added

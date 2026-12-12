@@ -18,9 +18,28 @@ export interface Requirement {
  */
 export function evaluateRequirements(
   caps: Capabilities,
-  cfg: { host: string; port: number; server: ServerKind; promUrl?: string },
+  cfg: { host: string; port: number; server: ServerKind; promUrl?: string; remoteUrl?: string },
 ): Requirement[] {
   const reqs: Requirement[] = [];
+
+  if (cfg.remoteUrl) {
+    // Remote mode: a pi-top daemon on the GPU host provides everything.
+    reqs.push({
+      key: "daemon",
+      label: `Hardware (pi-top daemon @ ${cfg.remoteUrl})`,
+      present: caps.system || caps.gpu,
+      required: true,
+      hint: "start it on the GPU host: `pi-top serve` (or npx @maxmo74/pi-top serve), and check PI_TOP_REMOTE",
+    });
+    reqs.push({
+      key: "server",
+      label: "Server (reported by daemon)",
+      present: caps.server,
+      required: false,
+      hint: "start your model server on the GPU host, or pass --server/--server-port to the daemon",
+    });
+    return reqs;
+  }
 
   if (cfg.promUrl) {
     // Remote mode: hardware comes from Prometheus, not local tools.
