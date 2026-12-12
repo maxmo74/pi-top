@@ -18,11 +18,20 @@ export interface Requirement {
  */
 export function evaluateRequirements(
   caps: Capabilities,
-  cfg: { host: string; port: number; server: ServerKind },
+  cfg: { host: string; port: number; server: ServerKind; promUrl?: string },
 ): Requirement[] {
   const reqs: Requirement[] = [];
 
-  if (caps.os === "darwin") {
+  if (cfg.promUrl) {
+    // Remote mode: hardware comes from Prometheus, not local tools.
+    reqs.push({
+      key: "prometheus",
+      label: `Hardware (Prometheus @ ${cfg.promUrl})`,
+      present: caps.system || caps.gpu,
+      required: true,
+      hint: "check PI_TOP_PROM_URL and that Prometheus scrapes node_exporter / DCGM / macmon on the GPU host",
+    });
+  } else if (caps.os === "darwin") {
     reqs.push({
       key: "macmon",
       label: "CPU / RAM / GPU (macmon)",

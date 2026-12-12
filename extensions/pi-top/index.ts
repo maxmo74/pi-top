@@ -31,6 +31,7 @@ import { toolExists } from "./detect.ts";
 import { createMacmonHw } from "./providers/hw-mac.ts";
 import { createLinuxHw } from "./providers/hw-linux.ts";
 import { detectServerProvider, type ServerKind } from "./providers/server-select.ts";
+import { createPrometheusHw } from "./providers/hw-prometheus.ts";
 import { evaluateRequirements, setupNotice } from "./requirements.ts";
 
 interface Config {
@@ -43,6 +44,9 @@ interface Config {
   swapWarnMB: number;
   gpuMemWarn: number;
   kvWarn: number;
+  promUrl: string;
+  promToken?: string;
+  promInstance: string;
 }
 
 function envNum(name: string, def: number): number {
@@ -67,6 +71,9 @@ function loadConfig(): Config {
     swapWarnMB: envNum("PI_TOP_SWAP_WARN_MB", 2048),
     gpuMemWarn: envNum("PI_TOP_GPU_MEM_WARN", 92),
     kvWarn: envNum("PI_TOP_KV_WARN", 90),
+    promUrl: (process.env.PI_TOP_PROM_URL || "").replace(/\/$/, ""),
+    promToken: process.env.PI_TOP_PROM_TOKEN || undefined,
+    promInstance: process.env.PI_TOP_PROM_INSTANCE || "",
   };
 }
 
@@ -105,7 +112,14 @@ export default function (pi: ExtensionAPI) {
     const platform = process.platform;
     caps.os = platform === "darwin" ? "darwin" : platform === "linux" ? "linux" : "unknown";
 
-    if (caps.os === "darwin") {
+    if (cfg.promUrl) {
+      // Remote mode: read hardware from an existing Prometheus instead of local tools.
+      const prom = createPrometheusHw({ url: cfg.promUrl, token: cfg.promToken, instance: cfg.promInstance });
+      const probe = await prom.collect(run);
+      hw = prom;
+      caps.system = "cpuUtil" in probe || "ramTotalGB" in probe;
+      caps.gpu = "gpuUtil" in probe || "gpuMemTotalGB" in probe;
+    } else if (caps.os === "darwin") {
       if (await toolExists(run, "macmon")) {
         hw = createMacmonHw();
         caps.system = true;
@@ -294,9 +308,13 @@ export default function (pi: ExtensionAPI) {
       lines.push(
         `Config: server=${cfg.server} host=${cfg.host} port=${cfg.port} interval=${cfg.intervalMs}ms`,
       );
-      lines.push(
-        `Scope: pi-top reads THIS host's hardware (where Pi runs). If your GPU/server is remote, these numbers are the local machine, not the GPU host — see README (daemon planned).`,
-      );
+      if (cfg.promUrl) {
+        lines.push(`Scope: REMOTE hardware via Prometheus (${cfg.promUrl}${cfg.promInstance ? `, instance=~"${cfg.promInstance}"` : ""}).`);
+      } else {
+        lines.push(
+          `Scope: pi-top reads THIS host's hardware (where Pi runs). For a remote GPU host use PI_TOP_PROM_URL (Prometheus) or PI_TOP_HOST for the server — see README.`,
+        );
+      }
       lines.push(
         `Alerts: RAM ${cfg.ramWarn}/${cfg.ramCrit}%  swap ${cfg.swapWarnMB}MB  GPUmem ${cfg.gpuMemWarn}%  KV ${cfg.kvWarn}%`,
       );

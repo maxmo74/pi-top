@@ -20,7 +20,7 @@ pi-top reads metrics **from the machine Pi itself runs on** (`macmon`, `/proc`, 
 - ✅ **Works:** you run `pi` directly on the box that has the GPU / runs the model server.
 - ❌ **Doesn't reflect the GPU:** you run `pi` on your laptop and connect over SSH to a remote GPU server, or Pi talks to an inference server on another host. In that case pi-top shows your *local* (laptop) machine, not the GPU host.
 
-> A **remote daemon** (a tiny agent on the GPU host that pi-top queries over the network) is planned to cover the remote case. See [Roadmap](#roadmap).
+> For the **remote** case, point pi-top at an **existing Prometheus** (no agent needed) — see [Remote hardware via Prometheus](#remote-hardware-via-prometheus-no-agent). A dedicated remote daemon is a possible future addition. See [Roadmap](#roadmap).
 
 ## Install
 
@@ -93,6 +93,9 @@ Set via environment variables before launching Pi:
 | `PI_TOP_SWAP_WARN_MB` | `2048` | Swap MB for 🔴 |
 | `PI_TOP_GPU_MEM_WARN` | `92` | GPU-mem % of total for 🟡 |
 | `PI_TOP_KV_WARN` | `90` | KV-cache % for 🟡 (vLLM) |
+| `PI_TOP_PROM_URL` | _(unset)_ | Prometheus base URL — if set, **hardware comes from Prometheus** (remote mode) |
+| `PI_TOP_PROM_TOKEN` | _(unset)_ | Optional bearer token for authenticated Prometheus |
+| `PI_TOP_PROM_INSTANCE` | _(unset)_ | Prometheus `instance=~"…"` selector to pick the GPU host |
 
 Examples:
 
@@ -106,6 +109,74 @@ PI_TOP_SERVER=vllm PI_TOP_PORT=8000 PI_TOP_SWAP_WARN_MB=1024 pi
 # llama.cpp server on :8080
 PI_TOP_SERVER=llamacpp PI_TOP_PORT=8080 pi
 ```
+
+## Remote hardware via Prometheus (no agent)
+
+If your GPU/model server is on a **different machine** than where Pi runs, pi-top can read hardware metrics from an **existing Prometheus** instead of local tools — so there is **no agent to install** if the host is already scraped. Set `PI_TOP_PROM_URL` and pi-top runs a few PromQL queries against the Prometheus HTTP API.
+
+```bash
+PI_TOP_PROM_URL=http://prom:9090 PI_TOP_PROM_INSTANCE="gpuhost.*" pi
+```
+
+pi-top auto-detects which metric family Prometheus has and reads CPU/RAM/GPU from whichever exists:
+
+| Family | Source | Covers |
+|--------|--------|--------|
+| `macmon` | `macmon serve` | Apple Silicon: CPU, RAM, swap, GPU util/mem/temp/power |
+| `node_exporter` | Prometheus node exporter | CPU, RAM, swap |
+| `dcgm_exporter` | NVIDIA DCGM | GPU util/mem/temp/power |
+| `nvidia_gpu_exporter` | NVIDIA (alt) | GPU util/mem/temp/power |
+
+Typical combos: **Mac** = `macmon` alone; **Linux** = `node_exporter` (CPU/RAM) + `dcgm_exporter` or `nvidia_gpu_exporter` (GPU).
+
+> The **server** section (model, sessions, KV) is independent — point `PI_TOP_HOST` at the remote server, or scrape vLLM/llama.cpp into the same Prometheus.
+
+### Install Prometheus on the Mac (Apple Silicon)
+
+Yes — Prometheus and node_exporter both run on macOS via Homebrew, and **macmon has a built-in Prometheus exporter** (so Apple Silicon GPU metrics need no NVIDIA/DCGM):
+
+```bash
+brew install prometheus node_exporter
+
+# Export Apple Silicon CPU/GPU/RAM/power in Prometheus format.
+# IMPORTANT: macmon defaults to port 9090 (collides with Prometheus) and binds 0.0.0.0.
+# Bind localhost and use a non-9090 port:
+macmon serve --host 127.0.0.1 --port 9470
+#   auto-start at boot (optional): sudo macmon serve --install
+#   avoid --processes on any reachable port (it exports process names/pids)
+```
+
+`prometheus.yml` scrape config for the Mac:
+
+```yaml
+scrape_configs:
+  - job_name: gpuhost
+    static_configs: [{ targets: ["127.0.0.1:9470", "127.0.0.1:9100"] }] # macmon + node_exporter
+```
+
+For a single-host Prometheus, just run `PI_TOP_PROM_URL=http://localhost:9090 pi`. For multiple hosts, set `PI_TOP_PROM_INSTANCE` to a regex matching that host's `instance` label (defaults to the scrape target address, e.g. `"127.0.0.1:.*"`).
+
+### Install on Linux (NVIDIA)
+
+```bash
+# CPU/RAM/swap
+sudo apt install prometheus-node-exporter     # Debian/Ubuntu; brew on macOS
+# GPU — pick one:
+sudo apt install datacenter-gpu-manager       # then run dcgm-exporter (preferred)
+#   or run https://github.com/utkuozdemir/nvidia_gpu_exporter
+```
+
+Scrape `:9100` (node_exporter) and the DCGM exporter (`:9400`) in `prometheus.yml`, then point pi-top at it with `PI_TOP_PROM_INSTANCE` set to that host's `instance` label.
+
+### Security
+
+Bind exporters to `127.0.0.1` and reach Prometheus over an **SSH tunnel** (no open port, reuses SSH auth):
+
+```bash
+ssh -L 9090:localhost:9090 gpuhost     # then PI_TOP_PROM_URL=http://localhost:9090
+```
+
+If you must expose Prometheus directly, put it behind a reverse proxy with auth and set `PI_TOP_PROM_TOKEN`.
 
 ## Architecture (provider pattern)
 
@@ -139,7 +210,8 @@ To add, say, AMD GPU support: add `providers/gpu-amd.ts`, detect `rocm-smi` in `
 
 - [x] vLLM server provider
 - [x] llama.cpp server provider
-- [ ] **Remote daemon** — run a tiny agent on the GPU host so pi-top can monitor a remote box when Pi runs elsewhere
+- [x] **Remote hardware via Prometheus** (`PI_TOP_PROM_URL`) — read a host already scraped by Prometheus, no agent
+- [ ] Optional dedicated remote daemon (for hosts not already in Prometheus)
 - [ ] AMD GPU (`rocm-smi`)
 - [ ] Multi-GPU aggregation / per-GPU breakdown
 - [ ] macOS fallback when `macmon` is absent (`vm_stat` / `sysctl`)

@@ -2,6 +2,15 @@
 
 All notable changes to `pi-top` are documented here.
 
+## [0.3.0] - 2026-01-12
+
+### Added
+- **Remote hardware via Prometheus** — set `PI_TOP_PROM_URL` and hardware metrics are read from an existing Prometheus (PromQL over the HTTP API), so there is **no agent to install** when the GPU host is already scraped. Auto-detects the metric family: `macmon` (via `macmon serve`), `node_exporter`, `dcgm_exporter`, or `nvidia_gpu_exporter`.
+- `PI_TOP_PROM_URL`, `PI_TOP_PROM_TOKEN`, `PI_TOP_PROM_INSTANCE` configuration.
+- Prometheus HTTP client (`providers/prom-client.ts`) and provider (`providers/hw-prometheus.ts`).
+- `/pi-top-doctor` reports remote (Prometheus) vs local scope.
+- README: full Prometheus setup guide, including installing Prometheus + node_exporter + `macmon serve` on macOS (Apple Silicon GPU metrics need no DCGM).
+
 ## [0.2.0] - 2026-01-12
 
 ### Added
