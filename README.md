@@ -153,6 +153,20 @@ Run against a local checkout without installing:
 pi -e ./extensions/pi-top/index.ts
 ```
 
+## Publishing (maintainers)
+
+Releases go to npm via **GitHub Actions + npm Trusted Publishing** (OIDC) — no npm token is stored in the repo, and published versions carry provenance (same mechanism as the Pi fork).
+
+1. One-time: on npmjs.com → package **Settings → Trusted publishing → Add publisher**:
+   - Owner: `maxmo74` · Repository: `pi-top` · Workflow: `publish.yml`
+2. Bump `version` in `package.json` + update `CHANGELOG.md`, then:
+   ```bash
+   git tag v0.2.1 && git push origin v0.2.1
+   ```
+   The `publish.yml` workflow runs on the `v*` tag and publishes.
+
+> First publish of a brand-new package: npm must know the package before it accepts a trusted publish. Either add the trusted publisher first, or do a one-time `npm login && npm publish` to create it, then rely on CI from then on.
+
 ## License
 
 MIT

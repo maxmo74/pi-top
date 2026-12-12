@@ -1,0 +1,57 @@
+# Publishes pi-top to npm as @maxmo74/pi-top.
+#
+# No npm credential is stored in this repository. Publishing authenticates with
+# GitHub's OIDC token through npm's Trusted Publishing, which also generates
+# provenance for the published version (same mechanism the pi fork uses).
+#
+# One-time setup on npmjs.com -> package Settings -> "Trusted publishing" -> Add publisher:
+#   Publisher name:  (any, e.g. "pi-top-publish")
+#   Owner / User:    maxmo74
+#   Repository name: pi-top
+#   Workflow name:   publish.yml
+#   Stability:       (leave default / provenance)
+# Then push a v* tag (or run this workflow manually) to publish.
+#
+# First publish of a brand-new package: npm must know the package before it can
+# accept a trusted publish. Either add the trusted publisher first (npm allows
+# configuring it for a package you own), or do a single one-time
+# `npm login && npm publish` to create the package, then rely on CI thereafter.
+
+name: Publish to npm
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # OIDC token for npm trusted publishing
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: publish-npm
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      # npm Trusted Publishing requires npm >= 11.5.1; the Node 22 line bundles npm 10.x.
+      - name: Upgrade npm for trusted publishing
+        run: |
+          set -euo pipefail
+          npm install -g npm@11 --ignore-scripts
+          npm --version
+
+      - name: Validate package contents
+        run: npm pack --dry-run
+
+      - name: Publish
+        run: npm publish --provenance --access public
