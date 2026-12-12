@@ -54,6 +54,9 @@ pi-top auto-detects what it can monitor and **tells you what's missing**. You ne
 | macOS (Apple Silicon) | [`macmon`](https://github.com/vladkens/macmon) | `brew install macmon` | CPU, RAM, swap, GPU util/mem/temp/power | Yes (for hardware) |
 | Linux | `/proc` (built-in) | — | CPU, RAM, swap | Yes (built-in) |
 | Linux (NVIDIA) | `nvidia-smi` | NVIDIA driver install | GPU util/mem/temp/power | Optional (GPU stats) |
+| Linux (AMD) | `amdgpu` sysfs (fallback `rocm-smi`) | amdgpu driver (in-kernel) | GPU util/mem/temp/power | Optional (GPU stats) |
+
+> **AMD + Vulkan:** there is no `vulkan-smi`. pi-top reads AMD GPUs from the **`amdgpu` kernel driver via sysfs**, which reports correctly whether your inference backend is **ROCm/HIP or Vulkan** (llama.cpp Vulkan, LM Studio, etc.) — because both go through the same driver. `rocm-smi` is only a fallback. The **server** section already works with Vulkan, since `llama-server` exposes `/props` + `/metrics` regardless of backend.
 
 ### LLM server section (optional)
 
@@ -242,6 +245,7 @@ extensions/pi-top/
     ├── hw-remote.ts      # remote hw+server via pi-top daemon
     ├── proc.ts           # Linux /proc CPU/RAM/swap
     ├── gpu-nvidia.ts     # nvidia-smi
+    ├── gpu-amd.ts        # amdgpu sysfs (ROCm + Vulkan) with rocm-smi fallback
     ├── prom.ts           # Prometheus text parser
     ├── prom-client.ts    # Prometheus HTTP/PromQL client
     ├── server-omlx.ts    # oMLX /health
@@ -261,10 +265,8 @@ To add, say, AMD GPU support: add `providers/gpu-amd.ts`, detect `rocm-smi` in `
 - [x] llama.cpp server provider
 - [x] **Remote hardware via Prometheus** (`PI_TOP_PROM_URL`) — read a host already scraped by Prometheus, no agent
 - [x] **Remote daemon** (`pi-top serve`) — same npm package, different entry; for hosts not already in Prometheus
-- [ ] AMD GPU (`rocm-smi`)
+- [x] **AMD GPU** — via amdgpu sysfs (works for ROCm **and Vulkan**), `rocm-smi` fallback
 - [ ] Multi-GPU aggregation / per-GPU breakdown
-- [ ] macOS fallback when `macmon` is absent (`vm_stat` / `sysctl`)
-- [ ] Sparkline / mini-bar rendering for utilization
 
 ## Development
 

@@ -2,6 +2,19 @@
 
 All notable changes to `pi-top` are documented here.
 
+## [0.5.0] - 2026-01-12
+
+### Added
+- **AMD GPU support (Linux)** via `providers/gpu-amd.ts`. Primary source is the **`amdgpu` kernel driver via sysfs** (`/sys/class/drm/cardN/device/...`), which reports GPU util/VRAM/temp/power correctly for **both ROCm/HIP and Vulkan** backends (there is no `vulkan-smi`; the driver is the backend-agnostic source). `rocm-smi --showallinfo --json` is a best-effort fallback.
+- Auto-detection: on Linux, NVIDIA wins if present, otherwise AMD is probed (sysfs counters or `rocm-smi`). Applies to both the extension and `pi-top serve`.
+
+### Changed
+- Requirements matrix / `/pi-top-doctor` now cover AMD with a Vulkan-aware hint.
+
+### Notes
+- Server section already worked for AMD+Vulkan (llama.cpp / vLLM expose their own endpoints regardless of GPU backend).
+- First GPU only (multi-GPU remains roadmap).
+
 ## [0.4.1] - 2026-01-12
 
 ### Changed

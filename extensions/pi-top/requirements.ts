@@ -67,11 +67,11 @@ export function evaluateRequirements(
       hint: "reading /proc failed — pi-top needs a standard Linux /proc",
     });
     reqs.push({
-      key: "nvidia",
-      label: "GPU (nvidia-smi)",
+      key: "gpu",
+      label: "GPU (nvidia-smi / amdgpu)",
       present: caps.gpu,
       required: false,
-      hint: "install the NVIDIA driver so nvidia-smi is on PATH (optional, for GPU stats)",
+      hint: "NVIDIA: install the driver (nvidia-smi on PATH). AMD: amdgpu driver exposes /sys/class/drm (works for ROCm and Vulkan); rocm-smi optional as fallback",
     });
   } else {
     reqs.push({

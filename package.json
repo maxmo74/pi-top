@@ -1,6 +1,6 @@
 {
   "name": "@maxmo74/pi-top",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Cross-platform hardware + LLM-server resource monitor for Pi. Footer status, toggleable detail panel, and threshold alerts. macOS (macmon) + Linux (NVIDIA); oMLX / vLLM / llama.cpp servers.",
   "keywords": [
     "pi-package",

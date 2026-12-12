@@ -30,6 +30,7 @@ import {
 import { toolExists } from "./detect.ts";
 import { createMacmonHw } from "./providers/hw-mac.ts";
 import { createLinuxHw } from "./providers/hw-linux.ts";
+import { detectAmd } from "./providers/gpu-amd.ts";
 import { detectServerProvider, type ServerKind } from "./providers/server-select.ts";
 import { createPrometheusHw } from "./providers/hw-prometheus.ts";
 import { createRemoteProvider } from "./providers/hw-remote.ts";
@@ -144,9 +145,10 @@ export default function (pi: ExtensionAPI) {
       }
     } else if (caps.os === "linux") {
       const hasNv = await toolExists(run, "nvidia-smi");
-      hw = createLinuxHw(hasNv);
+      const hasAmd = hasNv ? false : await detectAmd(run);
+      hw = createLinuxHw(hasNv, hasAmd);
       caps.system = true;
-      caps.gpu = hasNv;
+      caps.gpu = hasNv || hasAmd;
     }
 
     server = await detectServerProvider(run, cfg.host, cfg.port, cfg.server);

@@ -3,6 +3,7 @@ import { localRunner } from "./runner-local.ts";
 import { toolExists } from "./detect.ts";
 import { createMacmonHw } from "./providers/hw-mac.ts";
 import { createLinuxHw } from "./providers/hw-linux.ts";
+import { detectAmd } from "./providers/gpu-amd.ts";
 import { detectServerProvider, type ServerKind } from "./providers/server-select.ts";
 import type { HwProvider, ServerProvider } from "./types.ts";
 
@@ -32,7 +33,8 @@ export async function startDaemon(opts: ServeOptions): Promise<http.Server> {
     hw = createMacmonHw();
   } else {
     const hasNv = await toolExists(localRunner, "nvidia-smi");
-    hw = createLinuxHw(hasNv);
+    const hasAmd = hasNv ? false : await detectAmd(localRunner);
+    hw = createLinuxHw(hasNv, hasAmd);
   }
   const server: ServerProvider | null = await detectServerProvider(
     localRunner,
