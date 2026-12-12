@@ -50,8 +50,11 @@ jobs:
           npm install -g npm@11 --ignore-scripts
           npm --version
 
-      - name: Validate package contents
-        run: npm pack --dry-run
+      - name: Build and test installed release artifact
+        run: |
+          node --test scripts/regression.test.mjs
+          npm pack --pack-destination "$RUNNER_TEMP"
+          bash scripts/test-package.sh "$RUNNER_TEMP"/*.tgz
 
       - name: Publish
-        run: npm publish --provenance --access public
+        run: npm publish "$RUNNER_TEMP"/*.tgz --provenance --access public

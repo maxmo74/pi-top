@@ -25,8 +25,7 @@ export function createOpenaiServer(host: string, port: number): ServerProvider {
             : [];
           if (ids.length) {
             out.defaultModel = String(ids[0]);
-            out.modelLoaded = ids.length;
-            out.modelTotal = ids.length;
+            out.availableModels = ids.length;
           }
         }
       } catch {

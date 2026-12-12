@@ -36,7 +36,7 @@ pi install npm:@maxmo74/pi-top
 Or from git:
 
 ```bash
-pi install git:github.com/maxmo74/pi-top@v0.4.0
+pi install git:github.com/maxmo74/pi-top@v0.6.1
 ```
 
 Then `/reload` (or restart Pi). For **remote** monitoring you also run the same package as a daemon on the GPU host — see [Remote hardware via the pi-top daemon](#remote-hardware-via-the-pi-top-daemon-no-prometheus):
@@ -205,8 +205,11 @@ If the GPU host is **not** already scraped by Prometheus, run the **pi-top daemo
 # On the GPU / model host (Pi does not need to be installed there):
 npx @maxmo74/pi-top serve --port 8787            # or: npm i -g @maxmo74/pi-top && pi-top serve
 
-# On the Pi machine:
-PI_TOP_REMOTE=http://gpuhost:8787 pi
+# On the Pi machine: forward the daemon's loopback port. Leave this running.
+ssh -N -L 8787:127.0.0.1:8787 gpuhost
+
+# In another terminal on the Pi machine:
+PI_TOP_REMOTE=http://127.0.0.1:8787 pi
 ```
 
 The daemon runs the same collectors and serves one merged JSON (`GET /metrics`) with **both** hardware and server fields, so it covers everything in one hop. Flags:
@@ -215,7 +218,7 @@ The daemon runs the same collectors and serves one merged JSON (`GET /metrics`) 
 |------|---------|---------|
 | `--host` | `127.0.0.1` | Bind address (keep localhost; tunnel to reach it) |
 | `--port` | `8787` | Port |
-| `--token` | _(none)_ | Require `Authorization: Bearer <token>` (set `PI_TOP_REMOTE_TOKEN` to match) |
+| `--token` | _(none)_ | Require `Authorization: Bearer <token>`. Prefer setting `PI_TOP_REMOTE_TOKEN` on both ends rather than passing a secret on the command line. Non-loopback binds require authentication; use SSH or TLS to protect the token in transit. |
 | `--server` | `auto` | Model server to probe locally: `auto\|omlx\|vllm\|llamacpp` |
 | `--server-port` | `18971` | Model server port to probe |
 
@@ -233,7 +236,7 @@ Adding a new OS, GPU, or server means implementing one small interface — the U
 
 ```
 bin/
-└── pi-top.ts             # CLI: `pi-top serve` runs the daemon (native TS, no build)
+└── pi-top.ts             # CLI source; prepack emits standalone JavaScript under dist/
 
 extensions/pi-top/
 ├── index.ts              # orchestrator: detect -> poll -> render -> alert

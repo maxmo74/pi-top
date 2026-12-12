@@ -6,7 +6,7 @@ import { promValue } from "./prom.ts";
  * Hugging Face Text Generation Inference (TGI) provider.
  *
  * Endpoints (TGI, default port 80/3000):
- *   GET /info    -> { model: { model_id | path, ... }, ... }
+ *   GET /info    -> { model_id, ... }
  *   GET /metrics -> Prometheus text with:
  *        tgi_slot_usage            KV/token-slot usage, 0..1
  *        tgi_queue_size            requests waiting in queue
@@ -23,7 +23,7 @@ export function createTgiServer(host: string, port: number): ServerProvider {
         const r = await fetch(`${base}/info`, { signal: AbortSignal.timeout(2000) });
         if (r.ok) {
           const j = (await r.json()) as any;
-          const id = j?.model?.model_id || j?.model?.path;
+          const id = j?.model_id || j?.model?.model_id || j?.model?.path;
           if (id) {
             out.defaultModel = String(id);
             out.modelLoaded = 1;
@@ -41,12 +41,13 @@ export function createTgiServer(host: string, port: number): ServerProvider {
           if (kv != null) out.kvUsagePct = kv * 100;
           const q = promValue(t, "tgi_queue_size");
           const cur = promValue(t, "tgi_batch_current_size");
-          if (q != null || cur != null) out.connections = Math.round((q ?? 0) + (cur ?? 0));
+          if (cur != null) out.activeRequests = cur;
+          if (q != null) out.queuedRequests = q;
         }
       } catch {
         /* metrics may be disabled */
       }
-      if (out.connections == null) out.connections = await countConnections(run, port);
+      if (out.activeRequests == null && out.queuedRequests == null) out.connections = await countConnections(run, port);
       return out;
     },
   };

@@ -1,4 +1,5 @@
-import type { Runner, Metrics, HwProvider } from "../types.ts";
+import { emptyMetrics, type Runner, type Metrics, type HwProvider } from "../types.ts";
+const numericKeys = new Set([...Object.keys(emptyMetrics()).filter(k => k !== "defaultModel"), "kvUsagePct", "activeRequests", "queuedRequests", "availableModels"]);
 
 /**
  * Remote hardware+server provider: fetches the JSON produced by the pi-top
@@ -18,9 +19,10 @@ export function createRemoteProvider(url: string, token?: string): HwProvider {
         const res = await fetch(`${base}/metrics`, { headers, signal: AbortSignal.timeout(4000) });
         if (!res.ok) return {};
         const j = (await res.json()) as Record<string, unknown>;
-        // Drop daemon envelope fields; keep only Metrics keys.
-        const { v: _v, ts: _ts, error: _e, ...rest } = j;
-        return rest as Partial<Metrics>;
+        if (j?.v !== 1) return {};
+        return Object.fromEntries(Object.entries(j).filter(([key, value]) =>
+          key === "defaultModel" ? typeof value === "string" : numericKeys.has(key) && Number.isFinite(value)
+        ));
       } catch {
         return {};
       }

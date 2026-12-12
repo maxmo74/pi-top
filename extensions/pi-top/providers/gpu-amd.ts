@@ -74,8 +74,8 @@ export function collectAmdSysfs(base = "/sys/class/drm"): Partial<Metrics> | nul
 
   const out: Partial<Metrics> = {
     gpuUtil: busy ?? 0,
-    gpuMemUsedGB: (vramUsed ?? 0) / 1e9,
-    gpuMemTotalGB: (vramTotal ?? 0) / 1e9,
+    gpuMemUsedGB: (vramUsed ?? 0) / 2 ** 30,
+    gpuMemTotalGB: (vramTotal ?? 0) / 2 ** 30,
   };
   // temp1_input = edge, temp2_input = junction/hotspot (millidegrees C)
   const tempMilli = hwmonNum(dev, "temp1_input", "temp2_input");
@@ -110,8 +110,8 @@ async function collectAmdRocm(run: Runner): Promise<Partial<Metrics>> {
       if (/vram.*(used|total)|used.*vram/i.test(k)) {
         const nums = String(d[k]).match(/[\d.]+/g);
         if (nums && nums.length >= 2) {
-          out.gpuMemUsedGB = parseFloat(nums[0]) / 1e9;
-          out.gpuMemTotalGB = parseFloat(nums[1]) / 1e9;
+          out.gpuMemUsedGB = parseFloat(nums[0]) / 2 ** 30;
+          out.gpuMemTotalGB = parseFloat(nums[1]) / 2 ** 30;
           break;
         }
       }

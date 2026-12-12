@@ -45,14 +45,15 @@ export function createVllmServer(host: string, port: number): ServerProvider {
           const running = promValue(t, "vllm:num_requests_running");
           const waiting = promValue(t, "vllm:num_requests_waiting");
           if (running != null || waiting != null) {
-            out.connections = Math.round((running ?? 0) + (waiting ?? 0));
+            if (running != null) out.activeRequests = running;
+            if (waiting != null) out.queuedRequests = waiting;
           }
         }
       } catch {
         /* metrics may be disabled via --disable-log-requests etc. */
       }
 
-      if (out.connections == null) out.connections = await countConnections(run, port);
+      if (out.activeRequests == null && out.queuedRequests == null) out.connections = await countConnections(run, port);
       return out;
     },
   };

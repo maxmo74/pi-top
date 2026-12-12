@@ -27,6 +27,9 @@ export interface ServeOptions {
 }
 
 export async function startDaemon(opts: ServeOptions): Promise<http.Server> {
+  if (!opts.token && !["localhost", "127.0.0.1", "::1"].includes(opts.host)) {
+    throw new Error("non-loopback listeners require a bearer token; prefer a loopback listener and SSH tunnel");
+  }
   const platform = process.platform;
   let hw: HwProvider;
   if (platform === "darwin") {
@@ -50,17 +53,16 @@ export async function startDaemon(opts: ServeOptions): Promise<http.Server> {
   }
 
   const httpServer = http.createServer(async (req, res) => {
-    const url = new URL(req.url || "/", "http://localhost");
-    if (url.pathname === "/health") {
+    const path = req.url?.split("?", 1)[0];
+    if (path === "/health") {
       res.writeHead(200, { "content-type": "text/plain" });
       res.end("ok");
       return;
     }
-    if (url.pathname === "/metrics") {
+    if (path === "/metrics") {
       if (opts.token) {
         const auth = req.headers.authorization;
-        const q = url.searchParams.get("token");
-        if (auth !== `Bearer ${opts.token}` && q !== opts.token) {
+        if (auth !== `Bearer ${opts.token}`) {
           res.writeHead(401, { "content-type": "text/plain" });
           res.end("unauthorized");
           return;
@@ -80,6 +82,6 @@ export async function startDaemon(opts: ServeOptions): Promise<http.Server> {
     res.end("not found");
   });
 
-  await new Promise<void>((resolve) => httpServer.listen(opts.port, opts.host, resolve));
+  await new Promise<void>((resolve, reject) => { httpServer.once("error", reject); httpServer.listen(opts.port, opts.host, resolve); });
   return httpServer;
 }

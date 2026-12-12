@@ -37,6 +37,9 @@ export interface Metrics {
   ceilingGB: number;
   defaultModel: string;
   connections: number;
+  activeRequests?: number;
+  queuedRequests?: number;
+  availableModels?: number;
   /**
    * KV-cache usage as a percentage (0-100, higher = fuller), for servers that
    * report KV as a ratio rather than a byte budget (e.g. vLLM).

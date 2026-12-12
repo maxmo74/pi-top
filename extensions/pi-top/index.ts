@@ -96,7 +96,8 @@ function shortModel(name: string): string {
 export default function (pi: ExtensionAPI) {
   const cfg = loadConfig();
 
-  let timer: ReturnType<typeof setInterval> | undefined;
+  let pending: Promise<void> | undefined;
+  let stale = false;
   let timeout: ReturnType<typeof setTimeout> | undefined;
   let generation = 0;
   let prevAlert = "";
@@ -111,13 +112,27 @@ export default function (pi: ExtensionAPI) {
 
   const stop = () => {
     generation++;
-    if (timer) clearInterval(timer);
+    pending = undefined;
+    stale = false;
+    metrics = null;
+    prevAlert = "";
     if (timeout) clearTimeout(timeout);
-    timer = undefined;
     timeout = undefined;
   };
 
   async function detect(): Promise<void> {
+    const gen = generation;
+    const result = await probeSources();
+    if (gen !== generation) return;
+    hw = result.hw;
+    server = result.server;
+    Object.assign(caps, result.caps);
+  }
+
+  async function probeSources() {
+    let hw: HwProvider | null = null;
+    let server: ServerProvider | null = null;
+    const caps: Capabilities = { system: false, gpu: false, server: false, os: "unknown" };
     const platform = process.platform;
     caps.os = platform === "darwin" ? "darwin" : platform === "linux" ? "linux" : "unknown";
 
@@ -129,8 +144,8 @@ export default function (pi: ExtensionAPI) {
       server = null; // daemon response already carries server fields
       caps.system = "cpuUtil" in probe || "ramTotalGB" in probe;
       caps.gpu = "gpuUtil" in probe || "gpuMemTotalGB" in probe;
-      caps.server = "defaultModel" in probe || "connections" in probe;
-      return;
+      caps.server = "defaultModel" in probe || "connections" in probe || "activeRequests" in probe || "queuedRequests" in probe;
+      return { hw, server, caps };
     }
 
     if (cfg.promUrl) {
@@ -156,6 +171,7 @@ export default function (pi: ExtensionAPI) {
 
     server = await detectServerProvider(run, cfg.host, cfg.port, cfg.server);
     caps.server = !!server;
+    return { hw, server, caps };
   }
 
   /** KV cache readout: GB-free (oMLX-style) or percent (vLLM-style), else null. */
@@ -175,6 +191,11 @@ export default function (pi: ExtensionAPI) {
     return { level: "ok", reason: "" };
   }
 
+  function activity(m: Metrics): string {
+    const counts = [m.activeRequests != null && `${m.activeRequests} active`, m.queuedRequests != null && `${m.queuedRequests} queued`].filter(Boolean);
+    return counts.length ? counts.join(" / ") : `${m.connections} client proc.`;
+  }
+
   function formatFooter(m: Metrics): string {
     const a = alert(m);
     const icon = a.level === "crit" ? "🔴" : a.level === "warn" ? "🟡" : "🟢";
@@ -184,7 +205,7 @@ export default function (pi: ExtensionAPI) {
     if (caps.system) parts.push(`RAM ${m.ramPressurePct}%`);
     if (caps.gpu && m.gpuMemTotalGB > 0) parts.push(`${m.gpuMemUsedGB.toFixed(0)}/${m.gpuMemTotalGB.toFixed(0)}G`);
     if (caps.gpu && m.gpuTempC > 0) parts.push(`${m.gpuTempC.toFixed(0)}°`);
-    if (caps.server) parts.push(`${m.connections}c`);
+    if (caps.server) parts.push(activity(m));
     return parts.join(" │ ");
   }
 
@@ -194,7 +215,7 @@ export default function (pi: ExtensionAPI) {
       const model = shortModel(m.defaultModel) || "—";
       const count = m.modelTotal > 1 ? ` (${m.modelLoaded}/${m.modelTotal})` : "";
       const kv = kvLabel(m);
-      lines.push(` Server: ${model}${count} │ ${m.connections} session(s)${kv ? ` │ ${kv}` : ""}`);
+      lines.push(` Server: ${model}${m.availableModels != null ? ` (${m.availableModels} available)` : count} │ ${activity(m)}${kv ? ` │ ${kv}` : ""}`);
     }
     if (caps.system) {
       lines.push(
@@ -208,17 +229,29 @@ export default function (pi: ExtensionAPI) {
     }
     const a = alert(m);
     if (a.level !== "ok") lines.push(` ⚠ ${a.level === "crit" ? "CRITICAL" : "WARNING"}: ${a.reason}`);
-    return lines;
+    return stale ? ["Stale — showing last sample", ...lines] : lines;
   }
 
-  async function tick(ctx: ExtensionContext, gen: number): Promise<void> {
+  function tick(ctx: ExtensionContext, gen: number): Promise<void> {
+    return pending ??= sample(ctx, gen).finally(() => { if (gen === generation) pending = undefined; });
+  }
+
+  async function sample(ctx: ExtensionContext, gen: number): Promise<void> {
     const [hwPart, serverPart] = await Promise.all([
-      hw ? hw.collect(run) : Promise.resolve({}),
-      server ? server.collect(run) : Promise.resolve({}),
+      hw ? hw.collect(run).catch(() => ({})) : Promise.resolve({}),
+      server ? server.collect(run).catch(() => ({})) : Promise.resolve({}),
     ]);
 
     if (gen !== generation) return; // session was replaced during await
 
+    stale = Boolean((hw && !Object.keys(hwPart).length) || (server && !Object.keys(serverPart).length));
+    if (stale) {
+      if (ctx.hasUI) {
+        ctx.ui.setStatus("pi-top", "⚪ pi-top: source unavailable");
+        if (widgetVisible && metrics) ctx.ui.setWidget("pi-top", formatWidget(metrics));
+      }
+      return; // Preserve last sample and alert state until sources recover.
+    }
     const m: Metrics = { ...emptyMetrics(), ...hwPart, ...serverPart };
     metrics = m;
 
@@ -229,7 +262,7 @@ export default function (pi: ExtensionAPI) {
         if (widgetVisible) ctx.ui.setWidget("pi-top", formatWidget(m));
       }
       const a = alert(m);
-      const key = `${a.level}:${a.reason}`;
+      const key = `${a.level}:${a.reason.split(/ \d/)[0]}`;
       if (a.level !== "ok" && key !== prevAlert) {
         const msg = a.level === "crit" ? `🔴 ${a.reason} — resource critical` : `🟡 ${a.reason}`;
         ctx.ui.notify(msg, a.level === "crit" ? "error" : "warning");
@@ -244,7 +277,9 @@ export default function (pi: ExtensionAPI) {
     stop();
     if (ctx.mode !== "tui") return;
 
+    const gen = generation;
     await detect();
+    if (gen !== generation) return;
 
     // Tell the user exactly what is missing / how to make pi-top useful.
     if (ctx.hasUI) {
@@ -256,11 +291,13 @@ export default function (pi: ExtensionAPI) {
       return; // nothing to poll; setup notice already shown
     }
 
-    const gen = generation;
-    timeout = setTimeout(() => tick(ctx, gen), 1000);
-    timeout.unref?.();
-    timer = setInterval(() => tick(ctx, gen), cfg.intervalMs);
-    timer.unref?.();
+    const schedule = (delay: number) => {
+      timeout = setTimeout(async () => {
+        try { await tick(ctx, gen); } finally { if (generation === gen) schedule(Math.max(250, cfg.intervalMs)); }
+      }, delay);
+      timeout.unref?.();
+    };
+    schedule(1000);
   });
 
   pi.on("session_shutdown", () => {
@@ -289,7 +326,9 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("pi-top-status", {
     description: "Print a full pi-top resource report",
     handler: async (_args, ctx) => {
-      await tick(ctx, generation);
+      const gen = generation;
+      await tick(ctx, gen);
+      if (generation !== gen) return;
       if (!metrics) {
         ctx.ui.notify("No metrics collected — are the monitor tools running? Try /pi-top-doctor.", "warning");
         return;
@@ -310,9 +349,10 @@ export default function (pi: ExtensionAPI) {
       if (caps.server) {
         const count = m.modelTotal > 1 ? ` (${m.modelLoaded}/${m.modelTotal})` : "";
         const kv = kvLabel(m);
-        lines.push(`Model: ${m.defaultModel || "—"}${count} │ Sessions: ${m.connections}${kv ? ` │ ${kv}` : ""}`);
+        lines.push(`Model: ${m.defaultModel || "—"}${m.availableModels != null ? ` (${m.availableModels} available)` : count} │ ${activity(m)}${kv ? ` │ ${kv}` : ""}`);
       }
-      lines.push(`Status: ${a.level === "ok" ? "✓ OK" : `⚠ ${a.reason}`}`);
+      if (stale) lines.unshift("Stale — showing last sample");
+      lines.push(`Last sample status: ${a.level === "ok" ? "✓ OK" : `⚠ ${a.reason}`}`);
       ctx.ui.notify(lines.join("\n"), "info");
     },
   });

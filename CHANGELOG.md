@@ -2,6 +2,13 @@
 
 All notable changes to `pi-top` are documented here.
 
+## [0.6.1] - 2026-12-12
+
+- Ship the standalone daemon as JavaScript and test the installed tarball before publishing.
+- Require authentication for non-loopback listeners; tokens are accepted in bearer headers, not URLs.
+- Serialize polling, mark unavailable snapshots stale, and preserve alert state during outages.
+- Distinguish request gauges, client processes, and advertised model counts. Fix TGI model IDs and AMD memory units.
+
 ## [0.6.0] - 2026-01-12
 
 ### Added

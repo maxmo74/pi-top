@@ -45,14 +45,15 @@ export function createLlamaCppServer(host: string, port: number): ServerProvider
           const proc = promValue(t, "llamacpp:requests_processing");
           const deferred = promValue(t, "llamacpp:requests_deferred");
           if (proc != null || deferred != null) {
-            out.connections = Math.round((proc ?? 0) + (deferred ?? 0));
+            if (proc != null) out.activeRequests = proc;
+            if (deferred != null) out.queuedRequests = deferred;
           }
         }
       } catch {
         /* metrics may be unavailable */
       }
 
-      if (out.connections == null) out.connections = await countConnections(run, port);
+      if (out.activeRequests == null && out.queuedRequests == null) out.connections = await countConnections(run, port);
       return out;
     },
   };

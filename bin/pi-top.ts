@@ -39,7 +39,7 @@ function usage(): void {
 if (cmd === "serve") {
   const host = flag("host", "127.0.0.1") as string;
   const port = Number(flag("port", "8787"));
-  const token = flag("token");
+  const token = flag("token") || process.env.PI_TOP_REMOTE_TOKEN;
   const server = (flag("server", "auto") as ServerKind) || "auto";
   const serverPort = Number(flag("server-port", "18971"));
 
@@ -51,9 +51,6 @@ if (cmd === "serve") {
   startDaemon({ host, port, token, server, serverPort })
     .then(() => {
       console.log(`pi-top daemon listening on http://${host}:${port}  (/metrics, /health)`);
-      if (host !== "127.0.0.1" && host !== "localhost" && !token) {
-        console.log("warning: bound to a non-localhost address with no --token; anyone who can reach the port can read these metrics.");
-      }
     })
     .catch((e) => {
       console.error(`failed to start: ${String((e as Error)?.message ?? e)}`);
