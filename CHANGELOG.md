@@ -2,6 +2,11 @@
 
 All notable changes to `pi-top` are documented here.
 
+## [0.4.1] - 2026-01-12
+
+### Changed
+- Docs only: README rewritten to reflect **local / daemon / Prometheus** modes (the old "Pi must run on the GPU host" requirement is now just the default *local* mode), updated install version, `PI_TOP_HOST` note, and the architecture tree (now lists `bin/`, `serve.ts`, `runner-local.ts`, and the remote providers). No code changes.
+
 ## [0.4.0] - 2026-01-12
 
 ### Added

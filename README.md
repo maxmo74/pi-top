@@ -13,14 +13,19 @@ A live glance at CPU / GPU / RAM / swap and your local inference server, right i
 - **Alerts** — toast notifications when RAM pressure, swap, GPU memory, or KV cache cross a threshold (deduplicated, no spam).
 - **Setup guidance** — tells you exactly what to install or configure when a source is missing (on launch/reload, and any time via `/pi-top-doctor`).
 
-## ⚠️ Requirement: Pi must run on the GPU host
+## Modes: local (default) or remote
 
-pi-top reads metrics **from the machine Pi itself runs on** (`macmon`, `/proc`, `nvidia-smi`, `lsof`, `localhost`). It has no way to see hardware on a different machine.
+By default pi-top reads metrics **from the machine Pi itself runs on** (`macmon`, `/proc`, `nvidia-smi`, `lsof`, `localhost`). That's the simplest setup and what most users want: run `pi` directly on the box that has the GPU / runs the model server.
 
-- ✅ **Works:** you run `pi` directly on the box that has the GPU / runs the model server.
-- ❌ **Doesn't reflect the GPU:** you run `pi` on your laptop and connect over SSH to a remote GPU server, or Pi talks to an inference server on another host. In that case pi-top shows your *local* (laptop) machine, not the GPU host.
+If your GPU/model server is on a **different machine**, you have two **remote** options (neither needs an agent on the Pi side):
 
-> For the **remote** case you have two options, both no-agent-on-Pi: read an **existing Prometheus** ([Remote hardware via Prometheus](#remote-hardware-via-prometheus-no-agent)) or run the **pi-top daemon** ([Remote hardware via the pi-top daemon](#remote-hardware-via-the-pi-top-daemon-no-prometheus)).
+| Mode | Use when | Enable with |
+|------|----------|-------------|
+| **Local** (default) | Pi runs on the GPU host | *(nothing — just `pi`)* |
+| **Daemon** | host not already in Prometheus | `PI_TOP_REMOTE` + run `pi-top serve` on the host |
+| **Prometheus** | host already scraped by Prometheus | `PI_TOP_PROM_URL` |
+
+> ⚠️ With no remote mode set, pi-top always shows the machine **Pi runs on**. If you run `pi` on your laptop and SSH to a GPU server, you'll see your laptop — set up **Daemon** or **Prometheus** mode to see the GPU host instead.
 
 ## Install
 
@@ -31,14 +36,18 @@ pi install npm:@maxmo74/pi-top
 Or from git:
 
 ```bash
-pi install git:github.com/maxmo74/pi-top@v0.2.0
+pi install git:github.com/maxmo74/pi-top@v0.4.0
 ```
 
-Then `/reload` (or restart Pi).
+Then `/reload` (or restart Pi). For **remote** monitoring you also run the same package as a daemon on the GPU host — see [Remote hardware via the pi-top daemon](#remote-hardware-via-the-pi-top-daemon-no-prometheus):
+
+```bash
+npx @maxmo74/pi-top serve --port 8787     # on the GPU host
+```
 
 ## Requirements
 
-pi-top auto-detects what it can monitor and **tells you what's missing**. You need at least one source, and Pi must be running on the relevant host (see above).
+pi-top auto-detects what it can monitor and **tells you what's missing**. You need at least one source. In **local** mode these run on the machine Pi runs on; in **remote** mode they run on the GPU host (the daemon) or are scraped by Prometheus.
 
 | Platform | Source | Install | Covers | Required? |
 |----------|--------|---------|--------|-----------|
@@ -84,7 +93,7 @@ Set via environment variables before launching Pi:
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
-| `PI_TOP_HOST` | `localhost` | Server host (must be this machine — see requirement above) |
+| `PI_TOP_HOST` | `localhost` | Server host to probe (local mode; ignored in `PI_TOP_REMOTE` mode) |
 | `PI_TOP_PORT` | `18971` | Server port |
 | `PI_TOP_SERVER` | `auto` | `auto` \| `omlx` \| `vllm` \| `llamacpp` |
 | `PI_TOP_INTERVAL` | `5000` | Poll interval (ms) |
@@ -215,18 +224,26 @@ ssh -L 8787:localhost:8787 gpuhost     # then PI_TOP_REMOTE=http://localhost:878
 Adding a new OS, GPU, or server means implementing one small interface — the UI, polling, detection, and alerts stay untouched:
 
 ```
+bin/
+└── pi-top.ts             # CLI: `pi-top serve` runs the daemon (native TS, no build)
+
 extensions/pi-top/
 ├── index.ts              # orchestrator: detect -> poll -> render -> alert
 ├── types.ts              # Metrics + HwProvider / ServerProvider interfaces
 ├── detect.ts             # tool probing
 ├── connections.ts        # OS-aware client connection count
 ├── requirements.ts       # requirement matrix + setup notice text
+├── runner-local.ts       # child_process Runner (collectors outside Pi)
+├── serve.ts              # daemon: serve collectors as JSON over HTTP
 └── providers/
     ├── hw-mac.ts         # macOS via macmon
     ├── hw-linux.ts       # Linux via /proc + nvidia
+    ├── hw-prometheus.ts  # remote hw via Prometheus PromQL
+    ├── hw-remote.ts      # remote hw+server via pi-top daemon
     ├── proc.ts           # Linux /proc CPU/RAM/swap
     ├── gpu-nvidia.ts     # nvidia-smi
     ├── prom.ts           # Prometheus text parser
+    ├── prom-client.ts    # Prometheus HTTP/PromQL client
     ├── server-omlx.ts    # oMLX /health
     ├── server-vllm.ts    # vLLM /metrics + /v1/models
     ├── server-llamacpp.ts# llama.cpp /props + /metrics
@@ -265,7 +282,7 @@ Releases go to npm via **GitHub Actions + npm Trusted Publishing** (OIDC) — no
    - Owner: `maxmo74` · Repository: `pi-top` · Workflow: `publish.yml`
 2. Bump `version` in `package.json` + update `CHANGELOG.md`, then:
    ```bash
-   git tag v0.2.1 && git push origin v0.2.1
+   git tag v0.4.2 && git push origin v0.4.2
    ```
    The `publish.yml` workflow runs on the `v*` tag and publishes.
 
