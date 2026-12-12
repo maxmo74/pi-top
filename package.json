@@ -1,0 +1,39 @@
+{
+  "name": "pi-top",
+  "version": "0.1.0",
+  "description": "Cross-platform hardware + LLM-server resource monitor for Pi. Footer status, toggleable detail panel, and threshold alerts. macOS (macmon) + Linux (NVIDIA).",
+  "keywords": [
+    "pi-package",
+    "pi",
+    "pi-extension",
+    "monitor",
+    "hardware",
+    "system-monitor",
+    "cpu",
+    "gpu",
+    "ram",
+    "memory",
+    "nvidia",
+    "omlx",
+    "mlx",
+    "htop",
+    "nvtop"
+  ],
+  "license": "MIT",
+  "author": "maxmo74",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/maxmo74/pi-top.git"
+  },
+  "bugs": {
+    "url": "https://github.com/maxmo74/pi-top/issues"
+  },
+  "homepage": "https://github.com/maxmo74/pi-top#readme",
+  "type": "module",
+  "pi": {
+    "extensions": ["./extensions/pi-top/index.ts"]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  }
+}

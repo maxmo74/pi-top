@@ -1,0 +1,38 @@
+import type { Runner, Metrics, ServerProvider } from "../types.ts";
+import { countConnections } from "../connections.ts";
+
+/**
+ * oMLX server provider. Reads the /health endpoint for loaded-model info and
+ * counts live client connections.
+ *
+ * /health shape (oMLX):
+ *   { default_model, engine_pool: { loaded_count, model_count,
+ *     current_model_memory, final_ceiling } }
+ *
+ * Future servers (vLLM, Ollama, llama.cpp) should implement the same
+ * ServerProvider interface and be selected in detect.ts.
+ */
+export function createOmlxServer(host: string, port: number): ServerProvider {
+  const base = `http://${host}:${port}`;
+  return {
+    async collect(run: Runner): Promise<Partial<Metrics>> {
+      const out: Partial<Metrics> = {};
+      try {
+        const res = await fetch(`${base}/health`, { signal: AbortSignal.timeout(2000) });
+        if (res.ok) {
+          const h = (await res.json()) as any;
+          const ep = h.engine_pool ?? {};
+          out.modelLoaded = ep.loaded_count ?? 0;
+          out.modelTotal = ep.model_count ?? 0;
+          out.modelMemGB = (ep.current_model_memory ?? 0) / 2 ** 30;
+          out.ceilingGB = (ep.final_ceiling ?? 0) / 2 ** 30;
+          out.defaultModel = h.default_model ?? "";
+        }
+      } catch {
+        // server may be mid-restart; leave model fields empty
+      }
+      out.connections = await countConnections(run, port);
+      return out;
+    },
+  };
+}
