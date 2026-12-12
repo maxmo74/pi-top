@@ -5,15 +5,17 @@
  *   - Footer: one compact status line (always visible).
  *   - Detail panel: toggleable with /pi-top (hidden by default).
  *   - Alerts: toast notifications on threshold crossings (deduplicated).
+ *   - Setup notice: tells the user what to install/configure when a source is
+ *     missing (shown on session start / reload; full matrix via /pi-top-doctor).
  *
  * Sources are auto-detected at session start via pluggable providers:
  *   - macOS  -> macmon (CPU/RAM/swap/GPU)
  *   - Linux  -> /proc (CPU/RAM/swap) + nvidia-smi (GPU)
- *   - Server -> oMLX /health (model info + connection count)
+ *   - Server -> oMLX /health, vLLM /metrics + /v1/models, llama.cpp /props + /metrics
  *
  * Configure with env vars (see README): PI_TOP_HOST, PI_TOP_PORT, PI_TOP_SERVER,
  * PI_TOP_INTERVAL, PI_TOP_RAM_WARN, PI_TOP_RAM_CRIT, PI_TOP_SWAP_WARN_MB,
- * PI_TOP_GPU_MEM_WARN.
+ * PI_TOP_GPU_MEM_WARN, PI_TOP_KV_WARN.
  */
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -25,20 +27,22 @@ import {
   type Runner,
   type ServerProvider,
 } from "./types.ts";
-import { httpReachable, toolExists } from "./detect.ts";
+import { toolExists } from "./detect.ts";
 import { createMacmonHw } from "./providers/hw-mac.ts";
 import { createLinuxHw } from "./providers/hw-linux.ts";
-import { createOmlxServer } from "./providers/server-omlx.ts";
+import { detectServerProvider, type ServerKind } from "./providers/server-select.ts";
+import { evaluateRequirements, setupNotice } from "./requirements.ts";
 
 interface Config {
   host: string;
   port: number;
-  server: string;
+  server: ServerKind;
   intervalMs: number;
   ramWarn: number;
   ramCrit: number;
   swapWarnMB: number;
   gpuMemWarn: number;
+  kvWarn: number;
 }
 
 function envNum(name: string, def: number): number {
@@ -47,16 +51,22 @@ function envNum(name: string, def: number): number {
   return Number.isFinite(n) ? n : def;
 }
 
+function envServer(name: string): ServerKind {
+  const v = (process.env[name] || "auto").toLowerCase();
+  return v === "omlx" || v === "vllm" || v === "llamacpp" || v === "llama" ? (v === "llama" ? "llamacpp" : v) : "auto";
+}
+
 function loadConfig(): Config {
   return {
     host: process.env.PI_TOP_HOST || "localhost",
     port: envNum("PI_TOP_PORT", 18971),
-    server: (process.env.PI_TOP_SERVER || "omlx").toLowerCase(),
+    server: envServer("PI_TOP_SERVER"),
     intervalMs: envNum("PI_TOP_INTERVAL", 5000),
     ramWarn: envNum("PI_TOP_RAM_WARN", 85),
     ramCrit: envNum("PI_TOP_RAM_CRIT", 93),
     swapWarnMB: envNum("PI_TOP_SWAP_WARN_MB", 2048),
     gpuMemWarn: envNum("PI_TOP_GPU_MEM_WARN", 92),
+    kvWarn: envNum("PI_TOP_KV_WARN", 90),
   };
 }
 
@@ -108,10 +118,15 @@ export default function (pi: ExtensionAPI) {
       caps.gpu = hasNv;
     }
 
-    if (cfg.server === "omlx" && (await httpReachable(`http://${cfg.host}:${cfg.port}/health`))) {
-      server = createOmlxServer(cfg.host, cfg.port);
-      caps.server = true;
-    }
+    server = await detectServerProvider(run, cfg.host, cfg.port, cfg.server);
+    caps.server = !!server;
+  }
+
+  /** KV cache readout: GB-free (oMLX-style) or percent (vLLM-style), else null. */
+  function kvLabel(m: Metrics): string | null {
+    if (m.ceilingGB > 0) return `KV ~${(m.ceilingGB - m.modelMemGB).toFixed(0)} GB free`;
+    if (m.kvUsagePct != null) return `KV ${m.kvUsagePct.toFixed(0)}%`;
+    return null;
   }
 
   function alert(m: Metrics): { level: "ok" | "warn" | "crit"; reason: string } {
@@ -120,6 +135,7 @@ export default function (pi: ExtensionAPI) {
     if (caps.system && m.ramPressurePct >= cfg.ramWarn) return { level: "warn", reason: `RAM ${m.ramPressurePct}%` };
     if (caps.gpu && m.gpuMemTotalGB > 0 && (m.gpuMemUsedGB / m.gpuMemTotalGB) * 100 >= cfg.gpuMemWarn)
       return { level: "warn", reason: `GPU mem ${m.gpuMemUsedGB.toFixed(0)}/${m.gpuMemTotalGB.toFixed(0)} GB` };
+    if (m.kvUsagePct != null && m.kvUsagePct >= cfg.kvWarn) return { level: "warn", reason: `KV cache ${m.kvUsagePct.toFixed(0)}%` };
     return { level: "ok", reason: "" };
   }
 
@@ -140,10 +156,9 @@ export default function (pi: ExtensionAPI) {
     const lines: string[] = [];
     if (caps.server) {
       const model = shortModel(m.defaultModel) || "—";
-      const kvFree = m.ceilingGB ? (m.ceilingGB - m.modelMemGB).toFixed(0) : "?";
-      lines.push(
-        ` Server: ${model} (${m.modelLoaded}/${m.modelTotal}) │ ${m.connections} session(s) │ KV ~${kvFree} GB free`,
-      );
+      const count = m.modelTotal > 1 ? ` (${m.modelLoaded}/${m.modelTotal})` : "";
+      const kv = kvLabel(m);
+      lines.push(` Server: ${model}${count} │ ${m.connections} session(s)${kv ? ` │ ${kv}` : ""}`);
     }
     if (caps.system) {
       lines.push(
@@ -195,12 +210,14 @@ export default function (pi: ExtensionAPI) {
 
     await detect();
 
+    // Tell the user exactly what is missing / how to make pi-top useful.
+    if (ctx.hasUI) {
+      const notice = setupNotice(evaluateRequirements(caps, cfg));
+      if (notice) ctx.ui.notify(notice, "warning");
+    }
+
     if (!caps.system && !caps.gpu && !caps.server) {
-      ctx.ui.notify(
-        "pi-top: nothing to monitor (need macmon/nvidia-smi and/or a reachable server). See README.",
-        "warning",
-      );
-      return;
+      return; // nothing to poll; setup notice already shown
     }
 
     const gen = generation;
@@ -238,7 +255,7 @@ export default function (pi: ExtensionAPI) {
     handler: async (_args, ctx) => {
       await tick(ctx, generation);
       if (!metrics) {
-        ctx.ui.notify("No metrics collected — are the monitor tools running?", "warning");
+        ctx.ui.notify("No metrics collected — are the monitor tools running? Try /pi-top-doctor.", "warning");
         return;
       }
       const m = metrics;
@@ -255,13 +272,37 @@ export default function (pi: ExtensionAPI) {
         );
       }
       if (caps.server) {
-        const kvFree = m.ceilingGB ? (m.ceilingGB - m.modelMemGB).toFixed(1) : "?";
-        lines.push(
-          `Model: ${m.defaultModel || "—"} (${m.modelLoaded}/${m.modelTotal}) │ Sessions: ${m.connections} │ KV headroom: ~${kvFree} GB`,
-        );
+        const count = m.modelTotal > 1 ? ` (${m.modelLoaded}/${m.modelTotal})` : "";
+        const kv = kvLabel(m);
+        lines.push(`Model: ${m.defaultModel || "—"}${count} │ Sessions: ${m.connections}${kv ? ` │ ${kv}` : ""}`);
       }
       lines.push(`Status: ${a.level === "ok" ? "✓ OK" : `⚠ ${a.reason}`}`);
       ctx.ui.notify(lines.join("\n"), "info");
+    },
+  });
+
+  pi.registerCommand("pi-top-doctor", {
+    description: "Diagnose pi-top: detected sources, config, and what to install",
+    handler: async (_args, ctx) => {
+      await detect(); // re-probe live
+      const reqs = evaluateRequirements(caps, cfg);
+      const lines: string[] = [`pi-top doctor (os: ${caps.os})`, "Sources:"];
+      for (const r of reqs) {
+        const mark = r.present ? "✓" : r.required ? "✗" : "·";
+        lines.push(`  ${mark} ${r.label}${!r.present && r.hint ? `\n      → ${r.hint}` : ""}`);
+      }
+      lines.push(
+        `Config: server=${cfg.server} host=${cfg.host} port=${cfg.port} interval=${cfg.intervalMs}ms`,
+      );
+      lines.push(
+        `Scope: pi-top reads THIS host's hardware (where Pi runs). If your GPU/server is remote, these numbers are the local machine, not the GPU host — see README (daemon planned).`,
+      );
+      lines.push(
+        `Alerts: RAM ${cfg.ramWarn}/${cfg.ramCrit}%  swap ${cfg.swapWarnMB}MB  GPUmem ${cfg.gpuMemWarn}%  KV ${cfg.kvWarn}%`,
+      );
+      const anySource = caps.system || caps.gpu || caps.server;
+      lines.push(anySource ? "Status: monitoring active." : "Status: nothing to monitor yet — see hints above.");
+      ctx.ui.notify(lines.join("\n"), anySource ? "info" : "warning");
     },
   });
 }

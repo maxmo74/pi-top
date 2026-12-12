@@ -37,6 +37,12 @@ export interface Metrics {
   ceilingGB: number;
   defaultModel: string;
   connections: number;
+  /**
+   * KV-cache usage as a percentage (0-100, higher = fuller), for servers that
+   * report KV as a ratio rather than a byte budget (e.g. vLLM).
+   * oMLX-style servers instead set modelMemGB/ceilingGB.
+   */
+  kvUsagePct?: number;
 }
 
 /** Which data sources are actually available on this machine. */

@@ -1,0 +1,88 @@
+import type { Capabilities } from "./types.ts";
+import type { ServerKind } from "./providers/server-select.ts";
+
+export interface Requirement {
+  key: string;
+  label: string;
+  present: boolean;
+  /** Whether this source is essential for pi-top to be useful at all. */
+  required: boolean;
+  /** Actionable install/config hint when `present` is false. */
+  hint?: string;
+}
+
+/**
+ * Build the requirement matrix for the current platform + config. Used both by
+ * the session-start setup notice and the /pi-top-doctor command so the user is
+ * always told exactly what to install or configure.
+ */
+export function evaluateRequirements(
+  caps: Capabilities,
+  cfg: { host: string; port: number; server: ServerKind },
+): Requirement[] {
+  const reqs: Requirement[] = [];
+
+  if (caps.os === "darwin") {
+    reqs.push({
+      key: "macmon",
+      label: "CPU / RAM / GPU (macmon)",
+      present: caps.system && caps.gpu,
+      required: true,
+      hint: "brew install macmon",
+    });
+  } else if (caps.os === "linux") {
+    reqs.push({
+      key: "proc",
+      label: "CPU / RAM (procfs)",
+      present: caps.system,
+      required: true,
+      hint: "reading /proc failed — pi-top needs a standard Linux /proc",
+    });
+    reqs.push({
+      key: "nvidia",
+      label: "GPU (nvidia-smi)",
+      present: caps.gpu,
+      required: false,
+      hint: "install the NVIDIA driver so nvidia-smi is on PATH (optional, for GPU stats)",
+    });
+  } else {
+    reqs.push({
+      key: "os",
+      label: `Platform (${caps.os})`,
+      present: false,
+      required: true,
+      hint: "pi-top currently supports macOS (Apple Silicon) and Linux",
+    });
+  }
+
+  const serverLabel =
+    cfg.server === "vllm" ? "vLLM" : cfg.server === "llamacpp" ? "llama.cpp" : cfg.server === "omlx" ? "oMLX" : "LLM server";
+  reqs.push({
+    key: "server",
+    label: `Server (${serverLabel} @ ${cfg.host}:${cfg.port})`,
+    present: caps.server,
+    required: false,
+    hint: `start your ${serverLabel} server, or set PI_TOP_SERVER / PI_TOP_PORT (omlx:18971, vllm:8000, llama.cpp:8080)`,
+  });
+
+  return reqs;
+}
+
+/** One-line setup summary; returns null when everything essential is present. */
+export function setupNotice(reqs: Requirement[]): string | null {
+  const missingRequired = reqs.filter((r) => r.required && !r.present);
+  const missingOptional = reqs.filter((r) => !r.required && !r.present);
+
+  if (missingRequired.length === 0 && missingOptional.length === 0) return null;
+
+  const lines: string[] = ["pi-top setup:"];
+  for (const r of reqs) {
+    if (r.present) {
+      lines.push(`  ok   ${r.label}`);
+    } else {
+      const tag = r.required ? "MISSING" : "optional";
+      lines.push(`  ${tag} ${r.label}${r.hint ? ` — ${r.hint}` : ""}`);
+    }
+  }
+  return lines.join("\n");
+}

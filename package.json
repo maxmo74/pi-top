@@ -1,7 +1,7 @@
 {
-  "name": "pi-top",
-  "version": "0.1.0",
-  "description": "Cross-platform hardware + LLM-server resource monitor for Pi. Footer status, toggleable detail panel, and threshold alerts. macOS (macmon) + Linux (NVIDIA).",
+  "name": "@maxmo74/pi-top",
+  "version": "0.2.0",
+  "description": "Cross-platform hardware + LLM-server resource monitor for Pi. Footer status, toggleable detail panel, and threshold alerts. macOS (macmon) + Linux (NVIDIA); oMLX / vLLM / llama.cpp servers.",
   "keywords": [
     "pi-package",
     "pi",
@@ -15,6 +15,8 @@
     "memory",
     "nvidia",
     "omlx",
+    "vllm",
+    "llama.cpp",
     "mlx",
     "htop",
     "nvtop"
@@ -30,6 +32,18 @@
   },
   "homepage": "https://github.com/maxmo74/pi-top#readme",
   "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "extensions",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
   "pi": {
     "extensions": ["./extensions/pi-top/index.ts"]
   },
