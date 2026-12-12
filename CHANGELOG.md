@@ -2,6 +2,18 @@
 
 All notable changes to `pi-top` are documented here.
 
+## [0.6.0] - 2026-01-12
+
+### Added
+- **Ollama** provider — `/api/ps` (loaded models + VRAM size) and `/api/tags` (total). No KV metric on Ollama, so it fills the oMLX-style model fields.
+- **TGI** (Hugging Face Text Generation Inference) provider — `/info` + `/metrics` (`tgi_slot_usage` → KV %, `tgi_queue_size` + `tgi_batch_current_size` → active requests).
+- **Generic OpenAI-compatible** provider — `GET /v1/models` catch-all covering LM Studio, MLC-LLM, text-generation-webui, etc. (model id/count only). Selected **last** in auto-detect so it never shadows a specific server, and acts as graceful fallback when a vLLM/llama.cpp server has `/metrics` disabled.
+- `PI_TOP_SERVER` now also accepts `ollama`, `tgi`, `openai`.
+
+### Changed
+- Auto-detect order: omlx → vllm → tgi → llama.cpp → ollama → generic OpenAI.
+- Refreshed package description + keywords and README (server table, config, architecture tree) for the Pi package gallery.
+
 ## [0.5.0] - 2026-01-12
 
 ### Added

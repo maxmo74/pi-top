@@ -84,7 +84,13 @@ export function evaluateRequirements(
   }
 
   const serverLabel =
-    cfg.server === "vllm" ? "vLLM" : cfg.server === "llamacpp" ? "llama.cpp" : cfg.server === "omlx" ? "oMLX" : "LLM server";
+    cfg.server === "vllm" ? "vLLM"
+    : cfg.server === "llamacpp" ? "llama.cpp"
+    : cfg.server === "omlx" ? "oMLX"
+    : cfg.server === "ollama" ? "Ollama"
+    : cfg.server === "tgi" ? "TGI"
+    : cfg.server === "openai" ? "OpenAI-compatible"
+    : "LLM server";
   reqs.push({
     key: "server",
     label: `Server (${serverLabel} @ ${cfg.host}:${cfg.port})`,

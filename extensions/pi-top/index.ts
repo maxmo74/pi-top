@@ -61,7 +61,10 @@ function envNum(name: string, def: number): number {
 
 function envServer(name: string): ServerKind {
   const v = (process.env[name] || "auto").toLowerCase();
-  return v === "omlx" || v === "vllm" || v === "llamacpp" || v === "llama" ? (v === "llama" ? "llamacpp" : v) : "auto";
+  if (v === "llama") return "llamacpp";
+  if (v === "text-generation" || v === "hf") return "tgi";
+  const valid: ServerKind[] = ["omlx", "vllm", "llamacpp", "ollama", "tgi", "openai", "auto"];
+  return (valid as string[]).includes(v) ? (v as ServerKind) : "auto";
 }
 
 function loadConfig(): Config {

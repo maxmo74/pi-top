@@ -67,6 +67,11 @@ For the server section (loaded model, active sessions, KV headroom) run one of t
 | [oMLX](https://github.com/cfeda531/OMLX) | `18971` | `/health` (engine pool, model memory) |
 | [vLLM](https://github.com/vllm-project/vllm) | `8000` | `/metrics` (`gpu_cache_usage_perc`, request counts) + `/v1/models` |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) (`llama-server`) | `8080` | `/props` (model) + `/metrics` (request counts) |
+| [Ollama](https://ollama.com) | `11434` | `/api/ps` (loaded models, VRAM) + `/api/tags` (total) |
+| [TGI](https://github.com/huggingface/text-generation-inference) (HF) | `80`/`3000` | `/info` + `/metrics` (`tgi_slot_usage` = KV, queue/batch) |
+| **Any OpenAI-compatible** (LM Studio, MLC-LLM, text-gen-webui, …) | varies | `/v1/models` (model id/count) — generic fallback |
+
+`PI_TOP_SERVER=auto` (default) probes those signatures on `PI_TOP_HOST:PI_TOP_PORT` in order and uses the first match; the generic OpenAI-compatible check runs last so it never shadows a specific server. Point `PI_TOP_PORT` at your server's port (e.g. `11434` for Ollama).
 
 If a source is missing, its section is omitted from the UI and pi-top shows a setup notice.
 
@@ -98,7 +103,7 @@ Set via environment variables before launching Pi:
 |----------|---------|---------|
 | `PI_TOP_HOST` | `localhost` | Server host to probe (local mode; ignored in `PI_TOP_REMOTE` mode) |
 | `PI_TOP_PORT` | `18971` | Server port |
-| `PI_TOP_SERVER` | `auto` | `auto` \| `omlx` \| `vllm` \| `llamacpp` |
+| `PI_TOP_SERVER` | `auto` | `auto` \| `omlx` \| `vllm` \| `llamacpp` \| `ollama` \| `tgi` \| `openai` |
 | `PI_TOP_INTERVAL` | `5000` | Poll interval (ms) |
 | `PI_TOP_RAM_WARN` | `85` | RAM % for 🟡 |
 | `PI_TOP_RAM_CRIT` | `93` | RAM % for 🔴 |
@@ -251,6 +256,9 @@ extensions/pi-top/
     ├── server-omlx.ts    # oMLX /health
     ├── server-vllm.ts    # vLLM /metrics + /v1/models
     ├── server-llamacpp.ts# llama.cpp /props + /metrics
+    ├── server-ollama.ts  # Ollama /api/ps + /api/tags
+    ├── server-tgi.ts     # HF TGI /info + /metrics
+    ├── server-openai.ts  # generic OpenAI-compatible /v1/models
     └── server-select.ts  # probe + pick server provider
 ```
 
@@ -266,7 +274,9 @@ To add, say, AMD GPU support: add `providers/gpu-amd.ts`, detect `rocm-smi` in `
 - [x] **Remote hardware via Prometheus** (`PI_TOP_PROM_URL`) — read a host already scraped by Prometheus, no agent
 - [x] **Remote daemon** (`pi-top serve`) — same npm package, different entry; for hosts not already in Prometheus
 - [x] **AMD GPU** — via amdgpu sysfs (works for ROCm **and Vulkan**), `rocm-smi` fallback
+- [x] **Ollama**, **TGI**, and generic **OpenAI-compatible** server providers
 - [ ] Multi-GPU aggregation / per-GPU breakdown
+- [ ] SGLang provider (Prometheus `sglang:*` metrics)
 
 ## Development
 
