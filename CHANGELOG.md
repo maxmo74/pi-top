@@ -2,6 +2,11 @@
 
 All notable changes to `pi-top` are documented here.
 
+## [0.6.5]
+
+- A sample now stores only the fields a source actually reported: missing sensors render as `—` instead of a misleading `0`, and a vanished sensor can no longer silently clear a live threshold alert (alert state is preserved until a source recovers).
+- Single shared footer/widget/status formatter for power and values, so the three views can't drift.
+
 ## [0.6.4]
 
 - Prefer Mac system power in the footer and explicitly label GPU-only fallback readings.

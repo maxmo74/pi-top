@@ -37,3 +37,21 @@ test('concurrent polls share a sample and an outage does not reset the RAM alert
   offline=true; await poll(); assert.match(statuses.at(-1),/unavailable/); assert.match(notes.at(-1),/Stale/);
   offline=false; await poll(); assert.equal(notes.filter(m=>m.includes('resource critical')).length,1);
 });
+
+test('a vanished sensor renders as — and never clears a live alert', async t => {
+  const old = process.env.PI_TOP_REMOTE; process.env.PI_TOP_REMOTE='http://localhost:1';
+  t.after(()=>{if(old===undefined) delete process.env.PI_TOP_REMOTE; else process.env.PI_TOP_REMOTE=old;});
+  let n=0; const full={v:1,cpuUtil:1,ramPressurePct:99,gpuUtil:80,gpuMemTotalGB:24,gpuMemUsedGB:1};
+  t.mock.method(globalThis,'fetch',async()=>{n++;return Response.json(n===3?{v:1,cpuUtil:1}:full);});
+  const events={},commands={},notes=[],statuses=[];
+  extension({on:(k,v)=>events[k]=v,registerCommand:(k,v)=>commands[k]=v.handler});
+  const ctx={mode:'tui',hasUI:true,ui:{notify:m=>notes.push(m),setStatus:(_,m)=>statuses.push(m)}};
+  await events.session_start({},ctx); t.after(()=>events.session_shutdown({},ctx));
+  const poll=()=>commands['pi-top-status']('',ctx);
+  await poll(); assert.match(statuses.at(-1),/GPU 80%/); // RAM crit fires here (count 1)
+  await poll(); // n=3: only cpu reported -> ram/gpu sensors "vanished"
+  assert.match(statuses.at(-1),/RAM —%/); assert.match(statuses.at(-1),/GPU —%/);
+  assert.ok(!statuses.at(-1).includes('0%'), 'missing sensors must not read as 0%');
+  await poll(); // sensors return, still critical -> same key, must NOT re-notify (proves not cleared)
+  assert.equal(notes.filter(m=>m.includes('resource critical')).length,1);
+});
