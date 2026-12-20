@@ -2,6 +2,12 @@
 
 All notable changes to `pi-top` are documented here.
 
+## [0.6.8]
+
+- Retry Prometheus discovery after startup outages and refresh exporter detection every minute.
+- Reject ambiguous Prometheus series and mixed hosts with a diagnostic instead of choosing the first value.
+- Rescan after three consecutive missing server samples in the extension and daemon, respecting pinned settings.
+
 ## [0.6.7]
 
 - Omit absent macmon, AMD and NVIDIA readings instead of displaying zero or converting missing temperatures to 32°F.

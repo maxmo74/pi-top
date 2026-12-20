@@ -59,6 +59,7 @@ export interface Capabilities {
 }
 
 export interface HwProvider {
+  readonly issue?: string;
   collect(run: Runner): Promise<Partial<Metrics>>;
 }
 

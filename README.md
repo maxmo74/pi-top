@@ -83,7 +83,7 @@ Start Pi on the inference host, or run `pi-top serve` there and point Pi at the 
 | Daemon | On the daemon’s machine, using the same defaults when Pi requests metrics. The Pi client contacts only `PI_TOP_REMOTE`. |
 | Prometheus | No server discovery from scrape targets or across ports. Hardware comes from Prometheus; the independent server probe uses the configured host and port (default `localhost:18971`). |
 
-If nothing matches, collection continues and retries discovery with exponential backoff (up to one minute, on poll boundaries). Once selected, only that server is polled. `/pi-top-doctor` explicitly rescans, lists matching endpoints, and keeps the current selection if still available.
+If nothing matches, collection continues and retries discovery with exponential backoff (up to one minute, on poll boundaries). Once selected, only that server is polled. After three consecutive empty or failed samples, the next poll rescans within the configured kind and port limits. `/pi-top-doctor` explicitly rescans, lists matching endpoints, and keeps the current selection if still available.
 
 To narrow local discovery to Ollama, set `PI_TOP_SERVER=ollama` (or pass `--server ollama` on the daemon). To use a custom port, set `PI_TOP_PORT` or pass `--server-port`: **only that port** is probed. A non-loopback `PI_TOP_HOST` also uses a single endpoint (`18971` unless overridden). There is no LAN scan.
 
@@ -187,6 +187,8 @@ scrape_configs:
   - job_name: gpuhost
     static_configs: [{ targets: ["127.0.0.1:9470", "127.0.0.1:9100"] }] # macmon + node_exporter
 ```
+
+Exporter discovery retries after an empty startup with exponential backoff (1–60 seconds, on poll boundaries). Once connected, pi-top checks for new exporters every minute. It rejects ambiguous hardware samples instead of mixing hosts or picking an arbitrary GPU. `/pi-top-doctor` reports the issue. Different exporter ports on one host are fine; if several GPUs or duplicate series still match, filter them upstream.
 
 For a single-host Prometheus, just run `PI_TOP_PROM_URL=http://localhost:9090 pi`. For multiple hosts, set `PI_TOP_PROM_INSTANCE` to a regex matching that host's `instance` label (defaults to the scrape target address, e.g. `"127.0.0.1:.*"`).
 

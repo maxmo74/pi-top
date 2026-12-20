@@ -6,8 +6,7 @@ import { PromClient } from "./prom-client.ts";
  * install if the host is already scraped — pi-top just runs a few PromQL
  * queries against the Prometheus HTTP API.
  *
- * Metric families are auto-detected once, then only the present ones are
- * queried each poll:
+ * Periodically discover exporters; query only detected families each poll:
  *   - macmon            (Apple Silicon, via `macmon serve`)  -> CPU/RAM/GPU/temp/power
  *   - node_exporter     (Linux/macOS)                         -> CPU/RAM/swap
  *   - dcgm_exporter     (NVIDIA)                              -> GPU util/mem/temp/power
@@ -28,30 +27,43 @@ const GiB = 2 ** 30;
 const MiB = 2 ** 20;
 
 export function createPrometheusHw(cfg: PromConfig): HwProvider {
-  const prom = new PromClient(cfg.url, cfg.token);
-  let families: Family[] | null = null;
+  let families: Family[] = [];
+  let nextProbe = 0, retryMs = 1000;
+  let issue: string | undefined;
 
   const s = (extra?: string): string => {
     const parts: string[] = [];
-    if (cfg.instance) parts.push(`instance=~"${cfg.instance}"`);
+    if (cfg.instance) parts.push(`instance=~${JSON.stringify(cfg.instance)}`);
     if (extra) parts.push(extra);
     return parts.length ? `{${parts.join(",")}}` : "";
   };
 
-  async function detectFamilies(): Promise<Family[]> {
+  async function detectFamilies(prom: PromClient): Promise<Family[]> {
+    const [mac, node, dcgm, nv] = await Promise.all([
+      prom.exists(`macmon_cpu_active_ratio${s()}`), prom.exists(`node_cpu_seconds_total${s()}`),
+      prom.exists(`DCGM_FI_DEV_GPU_UTIL${s()}`), prom.exists(`nvidia_gpu_utilization_gpu${s()}`),
+    ]);
+    if (mac) return ["macmon"];
     const found: Family[] = [];
-    if (await prom.exists(`macmon_cpu_active_ratio${s()}`)) {
-      found.push("macmon");
-      return found; // macmon covers everything; skip the rest
-    }
-    if (await prom.exists(`node_cpu_seconds_total${s()}`)) found.push("node");
-    if (await prom.exists(`DCGM_FI_DEV_GPU_UTIL${s()}`)) found.push("dcgm");
-    else if (await prom.exists(`nvidia_gpu_utilization_gpu${s()}`)) found.push("nvexporter");
+    if (node) found.push("node");
+    if (dcgm) found.push("dcgm");
+    else if (nv) found.push("nvexporter");
     return found;
   }
 
   async function collect(_run: Runner): Promise<Partial<Metrics>> {
-    if (!families) families = await detectFamilies();
+    const prom = new PromClient(cfg.url, cfg.token);
+    if (Date.now() >= nextProbe) {
+      families = await detectFamilies(prom);
+      nextProbe = Date.now() + (families.length ? 60000 : retryMs);
+      retryMs = families.length ? 1000 : Math.min(60000, retryMs * 2);
+    }
+    const sample = await readFamilies(prom);
+    issue = prom.issue;
+    return issue ? {} : sample;
+  }
+
+  async function readFamilies(prom: PromClient): Promise<Partial<Metrics>> {
     const out: Partial<Metrics> = {};
 
     if (families.includes("macmon")) {
@@ -84,7 +96,7 @@ export function createPrometheusHw(cfg: PromConfig): HwProvider {
 
     if (families.includes("node")) {
       const [cpu, memAvail, memTotal, swapFree, swapTotal] = await Promise.all([
-        prom.query(`100 * (1 - avg(rate(node_cpu_seconds_total${s('mode="idle"')}[1m])))`),
+        prom.query(`100 * (1 - avg by (instance) (rate(node_cpu_seconds_total${s('mode="idle"')}[1m])))`),
         prom.query(`node_memory_MemAvailable_bytes${s()}`),
         prom.query(`node_memory_MemTotal_bytes${s()}`),
         prom.query(`node_memory_SwapFree_bytes${s()}`),
@@ -130,5 +142,5 @@ export function createPrometheusHw(cfg: PromConfig): HwProvider {
     return out;
   }
 
-  return { collect };
+  return { collect, get issue() { return issue; } };
 }

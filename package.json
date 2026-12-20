@@ -1,6 +1,6 @@
 {
   "name": "@maxmo74/pi-top",
-  "version": "0.6.7",
+  "version": "0.6.8",
   "description": "Live hardware + LLM-server resource monitor for Pi: footer status line, toggleable detail panel, threshold alerts. macOS + Linux (NVIDIA/AMD, ROCm & Vulkan), remote via Prometheus or the pi-top daemon. oMLX, vLLM, llama.cpp, Ollama, TGI, any OpenAI-compatible server.",
   "keywords": [
     "pi-package",

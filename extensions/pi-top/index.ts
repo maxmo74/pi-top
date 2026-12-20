@@ -24,7 +24,6 @@ import {
   type HwProvider,
   type Metrics,
   type Runner,
-  type ServerProvider,
 } from "./types.ts";
 import { toolExists } from "./detect.ts";
 import { createMacmonHw } from "./providers/hw-mac.ts";
@@ -111,7 +110,7 @@ export default function (pi: ExtensionAPI) {
   let widgetVisible = false;
 
   let hw: HwProvider | null = null;
-  let server: ServerProvider | null = null;
+  let lastIssue: string | undefined;
   const caps: Capabilities = { system: false, gpu: false, server: false, os: "unknown" };
 
   const run: Runner = (cmd, args, opts) => pi.exec(cmd, args, opts ?? {});
@@ -122,6 +121,7 @@ export default function (pi: ExtensionAPI) {
     pending = undefined;
     stale = false;
     metrics = null;
+    lastIssue = undefined;
     alerts.reset();
     status = { level: "unknown", reason: "" };
     if (timeout) clearTimeout(timeout);
@@ -133,13 +133,11 @@ export default function (pi: ExtensionAPI) {
     const result = await probeSources(force);
     if (gen !== generation) return;
     hw = result.hw;
-    server = result.server;
     Object.assign(caps, result.caps);
   }
 
   async function probeSources(force: boolean) {
     let hw: HwProvider | null = null;
-    let server: ServerProvider | null = null;
     const caps: Capabilities = { system: false, gpu: false, server: false, os: "unknown" };
     const platform = process.platform;
     caps.os = platform === "darwin" ? "darwin" : platform === "linux" ? "linux" : "unknown";
@@ -149,9 +147,8 @@ export default function (pi: ExtensionAPI) {
       const remote = createRemoteProvider(cfg.remoteUrl, cfg.remoteToken);
       const probe = await remote.collect(run);
       hw = remote;
-      server = null; // daemon response already carries server fields
       updateCaps(caps, probe);
-      return { hw, server, caps };
+      return { hw, caps };
     }
 
     if (cfg.promUrl) {
@@ -174,9 +171,8 @@ export default function (pi: ExtensionAPI) {
       caps.gpu = hasNv || hasAmd;
     }
 
-    server = await discovery.resolve(force);
-    caps.server = !!server;
-    return { hw, server, caps };
+    caps.server = !!(await discovery.resolve(force));
+    return { hw, caps };
   }
 
   /** KV cache readout: GB-free (oMLX-style) or percent (vLLM-style), else null. */
@@ -271,12 +267,9 @@ export default function (pi: ExtensionAPI) {
   }
 
   async function sample(ctx: ExtensionContext, gen: number): Promise<void> {
-    if (!cfg.remoteUrl && !server) {
-      const found = await discovery.resolve();
-      if (gen !== generation) return;
-      server = found;
-      caps.server = !!server;
-    }
+    const server = cfg.remoteUrl ? null : await discovery.resolve();
+    if (gen !== generation) return;
+    caps.server ||= !!server;
     const [hwPart, serverPart] = await Promise.all([
       hw ? hw.collect(run).catch(() => ({})) : Promise.resolve({}),
       server ? server.collect(run).catch(() => ({})) : Promise.resolve({}),
@@ -284,13 +277,17 @@ export default function (pi: ExtensionAPI) {
 
     if (gen !== generation) return; // session was replaced during await
 
+    if (server) discovery.report(server, Object.keys(serverPart).length > 0);
     if (cfg.remoteUrl || cfg.promUrl) updateCaps(caps, hwPart);
+    const issue = hw?.issue;
+    if (issue && issue !== lastIssue && ctx.hasUI) ctx.ui.notify(issue, "warning");
+    lastIssue = issue;
     // Stale only when literally nothing came back; partial samples render with
     // "—" for the missing fields rather than blanking the whole line.
     stale = !Object.keys(hwPart).length && !Object.keys(serverPart).length;
     if (stale) {
       if (ctx.hasUI) {
-        ctx.ui.setStatus("pi-top", "⚪ pi-top: source unavailable");
+        ctx.ui.setStatus("pi-top", issue ? "⚪ pi-top: ambiguous Prometheus data — /pi-top-doctor" : "⚪ pi-top: source unavailable");
         if (widgetVisible && metrics) ctx.ui.setWidget("pi-top", formatWidget(metrics));
       }
       return; // Preserve last sample and alert state until a source recovers.
@@ -401,6 +398,7 @@ export default function (pi: ExtensionAPI) {
       await detect(true); // re-probe live
       const reqs = evaluateRequirements(caps, cfg);
       const lines: string[] = [`pi-top doctor (os: ${caps.os})`, "Sources:"];
+      if (hw?.issue) lines.push(hw.issue);
       if (!cfg.remoteUrl) lines.push(`Server discovery: ${discovery.describe() || 'no match'}; pin with PI_TOP_SERVER and PI_TOP_PORT.`);
       for (const r of reqs) {
         const mark = r.present ? "✓" : r.required ? "✗" : "·";

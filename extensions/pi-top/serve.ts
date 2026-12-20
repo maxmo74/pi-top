@@ -44,7 +44,8 @@ export async function startDaemon(opts: ServeOptions): Promise<http.Server> {
 
   async function collect(): Promise<Record<string, unknown>> {
     const [hwPart, server] = await Promise.all([hw.collect(localRunner), discovery.resolve()]);
-    const serverPart = server ? await server.collect(localRunner) : {};
+    const serverPart = server ? await server.collect(localRunner).catch(() => ({})) : {};
+    if (server) discovery.report(server, Object.keys(serverPart).length > 0);
     return { v: 1, ts: Date.now(), ...hwPart, ...serverPart };
   }
 

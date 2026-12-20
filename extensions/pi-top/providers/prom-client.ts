@@ -1,10 +1,9 @@
-/**
- * Minimal Prometheus HTTP client: runs instant PromQL queries and returns the
- * first scalar result. Optional bearer token for authenticated endpoints.
- */
+/** One client per sample so parallel queries must agree on the source host. */
 export class PromClient {
   private base: string;
   private token?: string;
+  private host?: string;
+  issue?: string;
 
   constructor(base: string, token?: string) {
     this.base = base;
@@ -19,16 +18,32 @@ export class PromClient {
       const res = await fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
       if (!res.ok) return undefined;
       const j = (await res.json()) as any;
-      const v = j?.data?.result?.[0]?.value?.[1];
-      const n = v == null ? NaN : Number(v);
+      const rows = j?.data?.result;
+      if (!Array.isArray(rows) || !rows.length) return undefined;
+      if (rows.length > 1) {
+        this.issue = "Multiple Prometheus series: narrow PI_TOP_PROM_INSTANCE or filter duplicate/GPU series upstream.";
+        return undefined;
+      }
+      const instance = rows[0]?.metric?.instance;
+      if (typeof instance === "string") {
+        // node_exporter and DCGM typically use different ports on the same host.
+        const host = instance.replace(/^(\[[^\]]+\]|[^:]+):\d+$/, "$1");
+        this.host ??= host;
+        if (this.host !== host) {
+          this.issue = "Multiple Prometheus hosts: set PI_TOP_PROM_INSTANCE to match one host.";
+          return undefined;
+        }
+      }
+      const value = rows[0]?.value?.[1];
+      const n = value == null ? NaN : Number(value);
       return Number.isFinite(n) ? n : undefined;
     } catch {
       return undefined;
     }
   }
 
-  /** True if a metric returns at least one series for the current selector. */
   async exists(promql: string): Promise<boolean> {
-    return (await this.query(promql)) !== undefined;
+    // Presence probes need only a count, not all CPU cores/modes or GPU series.
+    return (await this.query(`count(${promql})`) ?? 0) > 0;
   }
 }
