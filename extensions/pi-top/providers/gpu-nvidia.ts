@@ -22,13 +22,13 @@ export async function collectNvidia(run: Runner): Promise<Partial<Metrics>> {
     const [util, memUsedMiB, memTotalMiB, temp, power] = line
       .split(",")
       .map((s) => parseFloat(s.trim()));
-    return {
-      gpuUtil: Number.isFinite(util) ? util : 0,
-      gpuMemUsedGB: (Number.isFinite(memUsedMiB) ? memUsedMiB : 0) / 1024,
-      gpuMemTotalGB: (Number.isFinite(memTotalMiB) ? memTotalMiB : 0) / 1024,
-      gpuTempC: Number.isFinite(temp) ? temp : 0,
-      gpuPowerW: Number.isFinite(power) ? power : 0,
-    };
+    const out: Partial<Metrics> = {};
+    if (Number.isFinite(util)) out.gpuUtil = util;
+    if (Number.isFinite(memUsedMiB)) out.gpuMemUsedGB = memUsedMiB / 1024;
+    if (Number.isFinite(memTotalMiB)) out.gpuMemTotalGB = memTotalMiB / 1024;
+    if (Number.isFinite(temp)) out.gpuTempC = temp;
+    if (Number.isFinite(power)) out.gpuPowerW = power;
+    return out;
   } catch {
     return {};
   }

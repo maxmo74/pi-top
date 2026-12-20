@@ -1,5 +1,5 @@
 import type { Runner, Metrics, ServerProvider } from "../types.ts";
-import { countConnections } from "../connections.ts";
+import { withConnections } from "../connections.ts";
 
 /**
  * Ollama server provider.
@@ -41,8 +41,7 @@ export function createOllamaServer(host: string, port: number): ServerProvider {
       } catch {
         /* ignore */
       }
-      out.connections = await countConnections(run, port);
-      return out;
+      return withConnections(out, run, port);
     },
   };
 }

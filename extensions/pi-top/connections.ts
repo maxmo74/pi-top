@@ -1,27 +1,23 @@
-import type { Runner } from "./types.ts";
+import type { Metrics, Runner } from "./types.ts";
 
-/**
- * Count unique client (Pi/node) processes with an ESTABLISHED TCP connection to
- * `port`. Used as a proxy for "how many Pi sessions are hitting the server".
- *
- * OS-aware; returns 0 if the platform's tools are unavailable.
- */
-export async function countConnections(run: Runner, port: number): Promise<number> {
-  let cmd: string;
-  if (process.platform === "darwin") {
-    // lsof shows both ends; keep only client "node" lines, then unique PIDs.
-    cmd =
-      `lsof -i -P 2>/dev/null | grep "localhost:${port}" | grep ESTABLISHED | grep node ` +
-      `| awk '{print $2}' | sort -u | wc -l`;
-  } else {
-    cmd =
-      `lsof -nP -iTCP:${port} -sTCP:ESTABLISHED 2>/dev/null ` +
-      `| awk 'NR>1 && $1 ~ /node/ {print $2}' | sort -u | wc -l`;
-  }
+/** Only count client processes after a server actually returned metrics. */
+export async function withConnections(out: Partial<Metrics>, run: Runner, port: number): Promise<Partial<Metrics>> {
+  if (!Object.keys(out).length || out.activeRequests != null || out.queuedRequests != null) return out;
   try {
-    const r = await run("sh", ["-c", cmd], { timeout: 2000 });
-    return parseInt(r.stdout.trim(), 10) || 0;
+    const r = await run("lsof", ["-nP", "-a", `-iTCP:${port}`, "-sTCP:ESTABLISHED", "-Fpcn"], { timeout: 2000 });
+    // lsof exits 1 for no matching sockets. Other failures aren't an idle reading.
+    if (r.code === 1 && !r.stdout.trim()) out.connections = 0;
+    if (r.code !== 0) return out;
+    const clients = new Set<string>();
+    let pid = "", node = false;
+    for (const line of r.stdout.split("\n")) {
+      if (line.startsWith("p")) { pid = line.slice(1); node = false; }
+      if (line.startsWith("c")) node = line === "cnode";
+      if (node && line.startsWith("n") && line.includes("->") && line.endsWith(`:${port}`)) clients.add(pid);
+    }
+    out.connections = clients.size;
   } catch {
-    return 0;
+    // Missing lsof: leave the count unknown.
   }
+  return out;
 }

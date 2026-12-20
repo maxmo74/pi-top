@@ -36,7 +36,7 @@ function findAmdDevice(base: string): string | null {
   const cards = entries.filter((e) => /^card\d+$/.test(e)).sort();
   for (const c of cards) {
     const dev = `${base}/${c}/device`;
-    if (existsSync(`${dev}/gpu_busy_percent`) && existsSync(`${dev}/mem_info_vram_total`)) {
+    if (existsSync(`${dev}/mem_info_vram_used`) || existsSync(`${dev}/mem_info_vram_total`)) {
       return dev;
     }
   }
@@ -72,11 +72,10 @@ export function collectAmdSysfs(base = "/sys/class/drm"): Partial<Metrics> | nul
   const vramTotal = readNum(`${dev}/mem_info_vram_total`);
   if (busy == null && vramUsed == null && vramTotal == null) return null;
 
-  const out: Partial<Metrics> = {
-    gpuUtil: busy ?? 0,
-    gpuMemUsedGB: (vramUsed ?? 0) / 2 ** 30,
-    gpuMemTotalGB: (vramTotal ?? 0) / 2 ** 30,
-  };
+  const out: Partial<Metrics> = {};
+  if (busy != null) out.gpuUtil = busy;
+  if (vramUsed != null) out.gpuMemUsedGB = vramUsed / 2 ** 30;
+  if (vramTotal != null) out.gpuMemTotalGB = vramTotal / 2 ** 30;
   // temp1_input = edge, temp2_input = junction/hotspot (millidegrees C)
   const tempMilli = hwmonNum(dev, "temp1_input", "temp2_input");
   if (tempMilli != null) out.gpuTempC = tempMilli / 1000;
@@ -104,7 +103,9 @@ async function collectAmdRocm(run: Runner): Promise<Partial<Metrics>> {
       }
       return null;
     };
-    const out: Partial<Metrics> = { gpuUtil: num(/use.*gpu|gpu.*use|util/i) ?? 0 };
+    const out: Partial<Metrics> = {};
+    const busy = num(/use.*gpu|gpu.*use|util/i);
+    if (busy != null) out.gpuUtil = busy;
     // "vram_used / total (Bytes)": "1234 / 5678"
     for (const k in d) {
       if (/vram.*(used|total)|used.*vram/i.test(k)) {

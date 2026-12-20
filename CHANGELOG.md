@@ -2,6 +2,12 @@
 
 All notable changes to `pi-top` are documented here.
 
+## [0.6.7]
+
+- Omit absent macmon, AMD and NVIDIA readings instead of displaying zero or converting missing temperatures to 32°F.
+- Track RAM, swap, GPU memory and KV alerts independently across missing readings and recovery.
+- Distinguish unavailable server metrics from idle clients, detect partial remote samples, and label discrete VRAM separately from unified memory.
+
 ## [0.6.6]
 
 - Add `PI_TOP_TEMP_UNIT=c|f` (default `c`) to show GPU temperature in °F. Metrics are still stored internally in °C; only the display converts.

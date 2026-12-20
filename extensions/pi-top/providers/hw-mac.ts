@@ -22,19 +22,21 @@ export function createMacmonHw(): HwProvider {
         const m = JSON.parse(line);
         const mem = m.memory ?? {};
         const temp = m.temp ?? {};
-        return {
-          cpuUtil: (m.cpu_active_ratio ?? 0) * 100,
-          ramUsedGB: (mem.ram_usage ?? 0) / 2 ** 30,
-          ramTotalGB: (mem.ram_total ?? 0) / 2 ** 30,
-          ramPressurePct: mem.pressure_percent ?? 0,
-          swapUsedMB: (mem.swap_usage ?? 0) / 2 ** 20,
-          gpuUtil: (m.gpu_active_ratio ?? 0) * 100,
-          gpuMemUsedGB: (m.gpu_mem_in_use ?? 0) / 2 ** 30,
-          gpuMemTotalGB: (mem.ram_total ?? 0) / 2 ** 30,
-          gpuTempC: temp.gpu_temp_avg ?? 0,
-          gpuPowerW: m.gpu_power ?? 0,
-          ...(Number.isFinite(m.sys_power) && m.sys_power > 0 ? { systemPowerW: m.sys_power } : {}),
-        };
+        const out: Partial<Metrics> = {};
+        if (Number.isFinite(m.cpu_active_ratio)) out.cpuUtil = m.cpu_active_ratio * 100;
+        if (Number.isFinite(mem.ram_usage)) out.ramUsedGB = mem.ram_usage / 2 ** 30;
+        if (Number.isFinite(mem.ram_total)) {
+          out.ramTotalGB = out.gpuMemTotalGB = mem.ram_total / 2 ** 30;
+          out.unifiedMemory = true;
+        }
+        if (Number.isFinite(mem.pressure_percent)) out.ramPressurePct = mem.pressure_percent;
+        if (Number.isFinite(mem.swap_usage)) out.swapUsedMB = mem.swap_usage / 2 ** 20;
+        if (Number.isFinite(m.gpu_active_ratio)) out.gpuUtil = m.gpu_active_ratio * 100;
+        if (Number.isFinite(m.gpu_mem_in_use)) out.gpuMemUsedGB = m.gpu_mem_in_use / 2 ** 30;
+        if (Number.isFinite(temp.gpu_temp_avg)) out.gpuTempC = temp.gpu_temp_avg;
+        if (Number.isFinite(m.gpu_power)) out.gpuPowerW = m.gpu_power;
+        if (Number.isFinite(m.sys_power) && m.sys_power > 0) out.systemPowerW = m.sys_power;
+        return out;
       } catch {
         return {};
       }

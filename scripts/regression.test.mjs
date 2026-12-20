@@ -13,6 +13,9 @@ test('AMD sysfs uses the same binary units as NVIDIA', t => {
   const dev = join(root,'card0/device'); mkdirSync(dev,{recursive:true});
   for (const [key,value] of Object.entries({gpu_busy_percent:37, mem_info_vram_used:2**33,mem_info_vram_total:2**34})) writeFileSync(join(dev,key),String(value));
   assert.deepEqual(collectAmdSysfs(root),{gpuUtil:37,gpuMemUsedGB:8,gpuMemTotalGB:16});
+  rmSync(join(dev,'mem_info_vram_used'));
+  rmSync(join(dev,'gpu_busy_percent'));
+  assert.deepEqual(collectAmdSysfs(root),{gpuMemTotalGB:16});
 });
 test('TGI model ID and request gauges are distinct from generic model inventory', async t => {
   t.mock.method(globalThis,'fetch',async url => url.endsWith('/info') ? Response.json({model_id:'test'}) : url.endsWith('/metrics') ? new Response('tgi_queue_size 3\ntgi_batch_current_size 2\n') : Response.json({data:[{id:'test'}]}));

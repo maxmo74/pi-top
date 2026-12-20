@@ -28,6 +28,7 @@ export interface Metrics {
   gpuUtil: number; // %
   gpuMemUsedGB: number;
   gpuMemTotalGB: number;
+  unifiedMemory?: boolean;
   gpuTempC: number;
   gpuPowerW: number;
   systemPowerW?: number; // macmon sys_power, not AC wall power

@@ -21,6 +21,7 @@ export function createRemoteProvider(url: string, token?: string): HwProvider {
         const j = (await res.json()) as Record<string, unknown>;
         if (j?.v !== 1) return {};
         return Object.fromEntries(Object.entries(j).filter(([key, value]) =>
+          key === "unifiedMemory" ? value === true && Number.isFinite(j.gpuMemTotalGB) :
           key === "defaultModel" ? typeof value === "string" : numericKeys.has(key) && Number.isFinite(value)
         ));
       } catch {

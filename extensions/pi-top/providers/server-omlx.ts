@@ -1,5 +1,5 @@
 import type { Runner, Metrics, ServerProvider } from "../types.ts";
-import { countConnections } from "../connections.ts";
+import { withConnections } from "../connections.ts";
 
 /**
  * oMLX server provider. Reads the /health endpoint for loaded-model info and
@@ -22,17 +22,16 @@ export function createOmlxServer(host: string, port: number): ServerProvider {
         if (res.ok) {
           const h = (await res.json()) as any;
           const ep = h.engine_pool ?? {};
-          out.modelLoaded = ep.loaded_count ?? 0;
-          out.modelTotal = ep.model_count ?? 0;
-          out.modelMemGB = (ep.current_model_memory ?? 0) / 2 ** 30;
-          out.ceilingGB = (ep.final_ceiling ?? 0) / 2 ** 30;
+          if (Number.isFinite(ep.loaded_count)) out.modelLoaded = ep.loaded_count;
+          if (Number.isFinite(ep.model_count)) out.modelTotal = ep.model_count;
+          if (Number.isFinite(ep.current_model_memory)) out.modelMemGB = ep.current_model_memory / 2 ** 30;
+          if (Number.isFinite(ep.final_ceiling)) out.ceilingGB = ep.final_ceiling / 2 ** 30;
           out.defaultModel = h.default_model ?? "";
         }
       } catch {
         // server may be mid-restart; leave model fields empty
       }
-      out.connections = await countConnections(run, port);
-      return out;
+      return withConnections(out, run, port);
     },
   };
 }

@@ -1,5 +1,5 @@
 import type { Runner, Metrics, ServerProvider } from "../types.ts";
-import { countConnections } from "../connections.ts";
+import { withConnections } from "../connections.ts";
 import { promValue } from "./prom.ts";
 
 /**
@@ -47,8 +47,7 @@ export function createTgiServer(host: string, port: number): ServerProvider {
       } catch {
         /* metrics may be disabled */
       }
-      if (out.activeRequests == null && out.queuedRequests == null) out.connections = await countConnections(run, port);
-      return out;
+      return withConnections(out, run, port);
     },
   };
 }

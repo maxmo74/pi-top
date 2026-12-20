@@ -33,6 +33,7 @@ import { detectAmd } from "./providers/gpu-amd.ts";
 import { createDiscovery } from "./providers/server-discovery.ts";
 import { type ServerKind } from "./providers/server-select.ts";
 import { createPrometheusHw } from "./providers/hw-prometheus.ts";
+import { createAlerts, type Status } from "./alerts.ts";
 import { createRemoteProvider } from "./providers/hw-remote.ts";
 import { evaluateRequirements, setupNotice } from "./requirements.ts";
 
@@ -79,7 +80,7 @@ function loadConfig(): Config {
     swapWarnMB: envNum("PI_TOP_SWAP_WARN_MB", 2048),
     gpuMemWarn: envNum("PI_TOP_GPU_MEM_WARN", 92),
     kvWarn: envNum("PI_TOP_KV_WARN", 90),
-    tempUnit: ["f", "°f", "f", "fahrenheit", "fahr"].includes((process.env.PI_TOP_TEMP_UNIT || "").trim().toLowerCase()) ? "f" : "c",
+    tempUnit: ["f", "°f", "fahrenheit", "fahr"].includes((process.env.PI_TOP_TEMP_UNIT || "").trim().toLowerCase()) ? "f" : "c",
     promUrl: (process.env.PI_TOP_PROM_URL || "").replace(/\/$/, ""),
     promToken: process.env.PI_TOP_PROM_TOKEN || undefined,
     promInstance: process.env.PI_TOP_PROM_INSTANCE || "",
@@ -102,7 +103,8 @@ export default function (pi: ExtensionAPI) {
   let stale = false;
   let timeout: ReturnType<typeof setTimeout> | undefined;
   let generation = 0;
-  let prevAlert = "";
+  const alerts = createAlerts(cfg);
+  let status: Status = { level: "unknown", reason: "" };
   // Latest sample holds ONLY the fields a source actually reported; absent
   // fields stay undefined and render as "—" (never a misleading 0).
   let metrics: Partial<Metrics> | null = null;
@@ -120,7 +122,8 @@ export default function (pi: ExtensionAPI) {
     pending = undefined;
     stale = false;
     metrics = null;
-    prevAlert = "";
+    alerts.reset();
+    status = { level: "unknown", reason: "" };
     if (timeout) clearTimeout(timeout);
     timeout = undefined;
   };
@@ -147,9 +150,7 @@ export default function (pi: ExtensionAPI) {
       const probe = await remote.collect(run);
       hw = remote;
       server = null; // daemon response already carries server fields
-      caps.system = "cpuUtil" in probe || "ramTotalGB" in probe;
-      caps.gpu = "gpuUtil" in probe || "gpuMemTotalGB" in probe;
-      caps.server = "defaultModel" in probe || "connections" in probe || "activeRequests" in probe || "queuedRequests" in probe;
+      updateCaps(caps, probe);
       return { hw, server, caps };
     }
 
@@ -158,8 +159,7 @@ export default function (pi: ExtensionAPI) {
       const prom = createPrometheusHw({ url: cfg.promUrl, token: cfg.promToken, instance: cfg.promInstance });
       const probe = await prom.collect(run);
       hw = prom;
-      caps.system = "cpuUtil" in probe || "ramTotalGB" in probe;
-      caps.gpu = "gpuUtil" in probe || "gpuMemTotalGB" in probe;
+      updateCaps(caps, probe);
     } else if (caps.os === "darwin") {
       if (await toolExists(run, "macmon")) {
         hw = createMacmonHw();
@@ -204,47 +204,40 @@ export default function (pi: ExtensionAPI) {
     return null;
   }
 
-  // Evaluates only fields the sample actually reported. Returns "unknown" when
-  // nothing could be assessed, so a vanished sensor never clears a live alert.
-  function alert(m: Partial<Metrics>): { level: "ok" | "warn" | "crit" | "unknown"; reason: string } {
-    if (caps.system && m.ramPressurePct != null) {
-      if (m.ramPressurePct >= cfg.ramCrit) return { level: "crit", reason: `RAM ${m.ramPressurePct}%` };
-    }
-    if (caps.system && m.swapUsedMB != null && m.swapUsedMB >= cfg.swapWarnMB)
-      return { level: "crit", reason: `Swap ${m.swapUsedMB.toFixed(0)} MB` };
-    if (caps.system && m.ramPressurePct != null && m.ramPressurePct >= cfg.ramWarn)
-      return { level: "warn", reason: `RAM ${m.ramPressurePct}%` };
-    if (caps.gpu && m.gpuMemTotalGB && m.gpuMemUsedGB != null && (m.gpuMemUsedGB / m.gpuMemTotalGB) * 100 >= cfg.gpuMemWarn)
-      return { level: "warn", reason: `GPU mem ${m.gpuMemUsedGB.toFixed(0)}/${m.gpuMemTotalGB.toFixed(0)} GB` };
-    if (m.kvUsagePct != null && m.kvUsagePct >= cfg.kvWarn)
-      return { level: "warn", reason: `KV cache ${m.kvUsagePct.toFixed(0)}%` };
-    // None fired. Only claim "ok" if we could actually see the sensors we rely
-    // on; a missing RAM/GPU reading is "unknown", not a healthy "ok".
-    const required = (!caps.system || m.ramPressurePct != null) && (!caps.gpu || m.gpuMemTotalGB != null);
-    return required ? { level: "ok", reason: "" } : { level: "unknown", reason: "" };
+  const serverFields = ["defaultModel", "connections", "activeRequests", "queuedRequests", "availableModels",
+    "modelLoaded", "modelTotal", "modelMemGB", "ceilingGB", "kvUsagePct"];
+  function updateCaps(target: Capabilities, m: Partial<Metrics>) {
+    target.server ||= serverFields.some(k => k in m);
+    target.system ||= ["cpuUtil", "ramTotalGB", "ramUsedGB", "ramPressurePct", "swapUsedMB", "systemPowerW"].some(k => k in m);
+    target.gpu ||= ["gpuUtil", "gpuMemTotalGB", "gpuMemUsedGB", "gpuTempC", "gpuPowerW"].some(k => k in m);
+  }
+
+  function gpuMemory(m: Partial<Metrics>, digits = 0) {
+    const prefix = m.unifiedMemory || m.systemPowerW != null || m.gpuMemTotalGB == null ? "" : "VRAM ";
+    return `${prefix}${fmt(m.gpuMemUsedGB, digits)}/${fmt(m.gpuMemTotalGB, digits)}`;
   }
 
   const ICON = { crit: "🔴", warn: "🟡", ok: "🟢", unknown: "⚪" } as const;
 
   function activity(m: Partial<Metrics>): string {
     const counts = [m.activeRequests != null && `${m.activeRequests} active`, m.queuedRequests != null && `${m.queuedRequests} queued`].filter(Boolean);
-    return counts.length ? counts.join(" / ") : `${m.connections ?? 0} client proc.`;
+    if (!serverFields.some(k => k in m)) return "Server unavailable";
+    return counts.length ? counts.join(" / ") : `${m.connections ?? "—"} client proc.`;
   }
 
   function modelLabel(m: Partial<Metrics>): string {
     const name = m.defaultModel ? shortModel(m.defaultModel) : "—";
-    const count = m.availableModels != null ? ` (${m.availableModels} available)` : m.modelTotal && m.modelTotal > 1 ? ` (${m.modelLoaded}/${m.modelTotal})` : "";
+    const count = m.availableModels != null ? ` (${m.availableModels} available)` : m.modelTotal && m.modelTotal > 1 ? ` (${m.modelLoaded ?? "—"}/${m.modelTotal})` : "";
     return `${name}${count}`;
   }
 
   function formatFooter(m: Partial<Metrics>): string {
-    const a = alert(m);
-    const parts: string[] = [ICON[a.level]];
+    const parts: string[] = [ICON[status.level]];
     if (caps.system) parts.push(`CPU ${fmt(m.cpuUtil)}%`);
     if (caps.gpu) parts.push(`GPU ${fmt(m.gpuUtil)}%`);
     if (caps.system) parts.push(`RAM ${fmt(m.ramPressurePct)}%`);
-    if (caps.gpu && m.gpuMemTotalGB) parts.push(`${fmt(m.gpuMemUsedGB)}/${fmt(m.gpuMemTotalGB)}G`);
-    if (caps.gpu && m.gpuTempC) parts.push(fmtTemp(m.gpuTempC, true));
+    if (caps.gpu && m.gpuMemTotalGB) parts.push(`${gpuMemory(m)}G`);
+    if (caps.gpu && m.gpuTempC != null) parts.push(fmtTemp(m.gpuTempC, true));
     const power = powerLabel(m);
     if (power) parts.push(power);
     if (caps.server) parts.push(activity(m));
@@ -265,10 +258,10 @@ export default function (pi: ExtensionAPI) {
     if (caps.gpu) {
       const power = powerLabel(m);
       lines.push(
-        ` GPU ${fmt(m.gpuUtil)}% │ ${fmt(m.gpuMemUsedGB)}/${fmt(m.gpuMemTotalGB)} GB${power ? ` │ ${power}` : ""} │ ${fmtTemp(m.gpuTempC)}`,
+        ` GPU ${fmt(m.gpuUtil)}% │ ${gpuMemory(m)} GB${power ? ` │ ${power}` : ""} │ ${fmtTemp(m.gpuTempC)}`,
       );
     }
-    const a = alert(m);
+    const a = status;
     if (a.level === "crit" || a.level === "warn") lines.push(` ⚠ ${a.level === "crit" ? "CRITICAL" : "WARNING"}: ${a.reason}`);
     return stale ? ["Stale — showing last sample", ...lines] : lines;
   }
@@ -291,12 +284,7 @@ export default function (pi: ExtensionAPI) {
 
     if (gen !== generation) return; // session was replaced during await
 
-    if (cfg.remoteUrl && Object.keys(hwPart).length) {
-      // Monotonic: a partial poll must not flicker a previously-seen source off.
-      caps.server = caps.server || ['defaultModel','connections','activeRequests','queuedRequests'].some(k => k in hwPart);
-      caps.system = caps.system || 'cpuUtil' in hwPart || 'ramTotalGB' in hwPart;
-      caps.gpu = caps.gpu || 'gpuUtil' in hwPart || 'gpuMemTotalGB' in hwPart;
-    }
+    if (cfg.remoteUrl || cfg.promUrl) updateCaps(caps, hwPart);
     // Stale only when literally nothing came back; partial samples render with
     // "—" for the missing fields rather than blanking the whole line.
     stale = !Object.keys(hwPart).length && !Object.keys(serverPart).length;
@@ -309,6 +297,8 @@ export default function (pi: ExtensionAPI) {
     }
     const m: Partial<Metrics> = { ...hwPart, ...serverPart };
     metrics = m;
+    const result = alerts.update(m);
+    status = result.status;
 
     // Guard against a stale ctx that went invalid between the check and here.
     try {
@@ -316,15 +306,9 @@ export default function (pi: ExtensionAPI) {
         ctx.ui.setStatus("pi-top", formatFooter(m));
         if (widgetVisible) ctx.ui.setWidget("pi-top", formatWidget(m));
       }
-      const a = alert(m);
-      // "unknown" (no assessable field) leaves the prior alert state untouched.
-      if (a.level !== "unknown") {
-        const key = `${a.level}:${a.reason.split(/ \d/)[0]}`;
-        if (a.level !== "ok" && key !== prevAlert) {
-          const msg = a.level === "crit" ? `🔴 ${a.reason} — resource critical` : `🟡 ${a.reason}`;
-          ctx.ui.notify(msg, a.level === "crit" ? "error" : "warning");
-        }
-        prevAlert = a.level === "ok" ? "" : key;
+      for (const a of result.notifications) {
+        const msg = a.level === "crit" ? `🔴 ${a.reason} — resource critical` : `🟡 ${a.reason}`;
+        ctx.ui.notify(msg, a.level === "crit" ? "error" : "warning");
       }
     } catch {
       // ctx became stale — ignore this tick
@@ -388,7 +372,7 @@ export default function (pi: ExtensionAPI) {
         return;
       }
       const m = metrics;
-      const a = alert(m);
+      const a = status;
       const lines: string[] = [`pi-top (${caps.os}${caps.gpu ? " + gpu" : ""}${caps.server ? " + server" : ""})`];
       if (caps.system) {
         lines.push(
@@ -398,7 +382,7 @@ export default function (pi: ExtensionAPI) {
       if (caps.gpu) {
         const power = powerLabel(m);
         lines.push(
-          `GPU: ${fmt(m.gpuUtil, 1)}% │ ${fmt(m.gpuMemUsedGB, 1)}/${fmt(m.gpuMemTotalGB, 1)} GB${power ? ` │ ${power}` : ""} │ ${fmtTemp(m.gpuTempC)}`,
+          `GPU: ${fmt(m.gpuUtil, 1)}% │ ${gpuMemory(m, 1)} GB${power ? ` │ ${power}` : ""} │ ${fmtTemp(m.gpuTempC)}`,
         );
       }
       if (caps.server) {

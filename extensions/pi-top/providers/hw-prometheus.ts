@@ -70,6 +70,7 @@ export function createPrometheusHw(cfg: PromConfig): HwProvider {
       if (ramU != null) out.ramUsedGB = ramU / GiB;
       if (ramT != null) {
         out.ramTotalGB = ramT / GiB;
+        out.unifiedMemory = true;
         out.gpuMemTotalGB = ramT / GiB; // Apple Silicon unified pool
       }
       if (pres != null) out.ramPressurePct = pres;

@@ -1,5 +1,5 @@
 import type { Runner, Metrics, ServerProvider } from "../types.ts";
-import { countConnections } from "../connections.ts";
+import { withConnections } from "../connections.ts";
 
 /**
  * Generic OpenAI-compatible provider — a catch-all for any server that exposes
@@ -23,16 +23,13 @@ export function createOpenaiServer(host: string, port: number): ServerProvider {
           const ids = Array.isArray(j?.data)
             ? j.data.map((m: any) => m?.id).filter(Boolean)
             : [];
-          if (ids.length) {
-            out.defaultModel = String(ids[0]);
-            out.availableModels = ids.length;
-          }
+          if (Array.isArray(j?.data)) out.availableModels = ids.length;
+          if (ids.length) out.defaultModel = String(ids[0]);
         }
       } catch {
         /* starting */
       }
-      out.connections = await countConnections(run, port);
-      return out;
+      return withConnections(out, run, port);
     },
   };
 }
