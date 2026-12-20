@@ -55,3 +55,16 @@ test('a vanished sensor renders as — and never clears a live alert', async t =
   await poll(); // sensors return, still critical -> same key, must NOT re-notify (proves not cleared)
   assert.equal(notes.filter(m=>m.includes('resource critical')).length,1);
 });
+
+test('PI_TOP_TEMP_UNIT=f renders GPU temperature in Fahrenheit', async t => {
+  const oldR=process.env.PI_TOP_REMOTE, oldT=process.env.PI_TOP_TEMP_UNIT;
+  process.env.PI_TOP_REMOTE='http://localhost:1'; process.env.PI_TOP_TEMP_UNIT='f';
+  t.after(()=>{if(oldR===undefined)delete process.env.PI_TOP_REMOTE;else process.env.PI_TOP_REMOTE=oldR; if(oldT===undefined)delete process.env.PI_TOP_TEMP_UNIT;else process.env.PI_TOP_TEMP_UNIT=oldT;});
+  t.mock.method(globalThis,'fetch',async()=>Response.json({v:1,cpuUtil:1,ramPressurePct:50,gpuUtil:10,gpuMemTotalGB:24,gpuTempC:58}));
+  const events={},commands={},statuses=[];
+  extension({on:(k,v)=>events[k]=v,registerCommand:(k,v)=>commands[k]=v.handler});
+  const ctx={mode:'tui',hasUI:true,ui:{notify(){},setStatus:(_,m)=>statuses.push(m)}};
+  await events.session_start({},ctx); t.after(()=>events.session_shutdown({},ctx));
+  await commands['pi-top-status']('',ctx); // 58C -> 136F
+  assert.match(statuses.at(-1), /136°F/);
+});

@@ -122,6 +122,7 @@ Set via environment variables before launching Pi:
 | `PI_TOP_SWAP_WARN_MB` | `2048` | Swap MB for 🔴 |
 | `PI_TOP_GPU_MEM_WARN` | `92` | GPU-mem % of total for 🟡 |
 | `PI_TOP_KV_WARN` | `90` | KV-cache % for 🟡 (vLLM) |
+| `PI_TOP_TEMP_UNIT` | `c` | GPU temperature unit: `c` or `f` (metrics are stored in °C) |
 | `PI_TOP_PROM_URL` | _(unset)_ | Prometheus base URL — if set, **hardware comes from Prometheus** (remote mode) |
 | `PI_TOP_PROM_TOKEN` | _(unset)_ | Optional bearer token for authenticated Prometheus |
 | `PI_TOP_PROM_INSTANCE` | _(unset)_ | Prometheus `instance=~"…"` selector to pick the GPU host |

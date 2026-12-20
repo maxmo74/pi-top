@@ -46,6 +46,7 @@ interface Config {
   swapWarnMB: number;
   gpuMemWarn: number;
   kvWarn: number;
+  tempUnit: "c" | "f";
   promUrl: string;
   promToken?: string;
   promInstance: string;
@@ -78,6 +79,7 @@ function loadConfig(): Config {
     swapWarnMB: envNum("PI_TOP_SWAP_WARN_MB", 2048),
     gpuMemWarn: envNum("PI_TOP_GPU_MEM_WARN", 92),
     kvWarn: envNum("PI_TOP_KV_WARN", 90),
+    tempUnit: ["f", "°f", "f", "fahrenheit", "fahr"].includes((process.env.PI_TOP_TEMP_UNIT || "").trim().toLowerCase()) ? "f" : "c",
     promUrl: (process.env.PI_TOP_PROM_URL || "").replace(/\/$/, ""),
     promToken: process.env.PI_TOP_PROM_TOKEN || undefined,
     promInstance: process.env.PI_TOP_PROM_INSTANCE || "",
@@ -188,6 +190,14 @@ export default function (pi: ExtensionAPI) {
   const fmt = (v: number | undefined, digits = 0): string =>
     v != null && Number.isFinite(v) ? v.toFixed(digits) : "—";
 
+  // GPU temperature in the configured unit. Metrics are always stored in °C.
+  const fmtTemp = (v: number | undefined, compact = false): string => {
+    if (v == null || !Number.isFinite(v)) return "—";
+    const n = Math.round(cfg.tempUnit === "f" ? (v * 9) / 5 + 32 : v);
+    if (compact) return cfg.tempUnit === "f" ? `${n}°F` : `${n}°`;
+    return `${n}°${cfg.tempUnit === "f" ? "F" : "C"}`;
+  };
+
   function powerLabel(m: Partial<Metrics>): string | null {
     if (m.systemPowerW != null && m.systemPowerW > 0) return `Mac ${m.systemPowerW.toFixed(1)}W`;
     if (m.gpuPowerW != null && m.gpuPowerW > 0) return `GPU ${m.gpuPowerW.toFixed(m.gpuPowerW < 1 ? 2 : 0)}W`;
@@ -234,7 +244,7 @@ export default function (pi: ExtensionAPI) {
     if (caps.gpu) parts.push(`GPU ${fmt(m.gpuUtil)}%`);
     if (caps.system) parts.push(`RAM ${fmt(m.ramPressurePct)}%`);
     if (caps.gpu && m.gpuMemTotalGB) parts.push(`${fmt(m.gpuMemUsedGB)}/${fmt(m.gpuMemTotalGB)}G`);
-    if (caps.gpu && m.gpuTempC) parts.push(`${fmt(m.gpuTempC)}°`);
+    if (caps.gpu && m.gpuTempC) parts.push(fmtTemp(m.gpuTempC, true));
     const power = powerLabel(m);
     if (power) parts.push(power);
     if (caps.server) parts.push(activity(m));
@@ -255,7 +265,7 @@ export default function (pi: ExtensionAPI) {
     if (caps.gpu) {
       const power = powerLabel(m);
       lines.push(
-        ` GPU ${fmt(m.gpuUtil)}% │ ${fmt(m.gpuMemUsedGB)}/${fmt(m.gpuMemTotalGB)} GB${power ? ` │ ${power}` : ""} │ ${fmt(m.gpuTempC)}°C`,
+        ` GPU ${fmt(m.gpuUtil)}% │ ${fmt(m.gpuMemUsedGB)}/${fmt(m.gpuMemTotalGB)} GB${power ? ` │ ${power}` : ""} │ ${fmtTemp(m.gpuTempC)}`,
       );
     }
     const a = alert(m);
@@ -388,7 +398,7 @@ export default function (pi: ExtensionAPI) {
       if (caps.gpu) {
         const power = powerLabel(m);
         lines.push(
-          `GPU: ${fmt(m.gpuUtil, 1)}% │ ${fmt(m.gpuMemUsedGB, 1)}/${fmt(m.gpuMemTotalGB, 1)} GB${power ? ` │ ${power}` : ""} │ ${fmt(m.gpuTempC)}°C`,
+          `GPU: ${fmt(m.gpuUtil, 1)}% │ ${fmt(m.gpuMemUsedGB, 1)}/${fmt(m.gpuMemTotalGB, 1)} GB${power ? ` │ ${power}` : ""} │ ${fmtTemp(m.gpuTempC)}`,
         );
       }
       if (caps.server) {
