@@ -34,6 +34,7 @@ import { type ServerKind } from "./providers/server-select.ts";
 import { createPrometheusHw } from "./providers/hw-prometheus.ts";
 import { createAlerts, type Status } from "./alerts.ts";
 import { createRemoteProvider } from "./providers/hw-remote.ts";
+import { ensureSharedDaemon } from "./providers/shared-daemon.ts";
 import { evaluateRequirements, setupNotice } from "./requirements.ts";
 
 interface Config {
@@ -52,6 +53,8 @@ interface Config {
   promInstance: string;
   remoteUrl: string;
   remoteToken?: string;
+  shared: boolean;
+  sharedPort: number;
 }
 
 function envNum(name: string, def: number): number {
@@ -85,6 +88,8 @@ function loadConfig(): Config {
     promInstance: process.env.PI_TOP_PROM_INSTANCE || "",
     remoteUrl: (process.env.PI_TOP_REMOTE || "").replace(/\/$/, ""),
     remoteToken: process.env.PI_TOP_REMOTE_TOKEN || undefined,
+    shared: ["1", "true", "yes", "on"].includes((process.env.PI_TOP_SHARED || "").toLowerCase()),
+    sharedPort: envNum("PI_TOP_SHARED_PORT", 8799),
   };
 }
 
@@ -110,6 +115,7 @@ export default function (pi: ExtensionAPI) {
   let widgetVisible = false;
 
   let hw: HwProvider | null = null;
+  let sharedActive = false;
   let lastIssue: string | undefined;
   const caps: Capabilities = { system: false, gpu: false, server: false, os: "unknown" };
 
@@ -138,6 +144,7 @@ export default function (pi: ExtensionAPI) {
 
   async function probeSources(force: boolean) {
     let hw: HwProvider | null = null;
+    sharedActive = false;
     const caps: Capabilities = { system: false, gpu: false, server: false, os: "unknown" };
     const platform = process.platform;
     caps.os = platform === "darwin" ? "darwin" : platform === "linux" ? "linux" : "unknown";
@@ -149,6 +156,23 @@ export default function (pi: ExtensionAPI) {
       hw = remote;
       updateCaps(caps, probe);
       return { hw, caps };
+    }
+
+    if (cfg.shared && !cfg.promUrl) {
+      // Shared mode: many Pi processes on one host share a single daemon so the
+      // collectors run once instead of once-per-Pi. First Pi spawns it; others
+      // attach. Falls back to local collectors if the daemon can't start.
+      const url = await ensureSharedDaemon({ port: cfg.sharedPort, idleMs: 120000, server: cfg.server, serverPort: cfg.port });
+      if (url) {
+        const remote = createRemoteProvider(url);
+        const probe = await remote.collect(run);
+        if (Object.keys(probe).length) {
+          hw = remote;
+          updateCaps(caps, probe);
+          sharedActive = true;
+          return { hw, caps };
+        }
+      }
     }
 
     if (cfg.promUrl) {
@@ -267,7 +291,10 @@ export default function (pi: ExtensionAPI) {
   }
 
   async function sample(ctx: ExtensionContext, gen: number): Promise<void> {
-    const server = cfg.remoteUrl ? null : await discovery.resolve();
+    // In remote/shared mode the daemon already merges server fields, so skip
+    // local server discovery + lsof on the Pi side (that is the whole point).
+    const remoteLike = !!cfg.remoteUrl || sharedActive;
+    const server = remoteLike ? null : await discovery.resolve();
     if (gen !== generation) return;
     caps.server ||= !!server;
     const [hwPart, serverPart] = await Promise.all([
@@ -278,7 +305,7 @@ export default function (pi: ExtensionAPI) {
     if (gen !== generation) return; // session was replaced during await
 
     if (server) discovery.report(server, Object.keys(serverPart).length > 0);
-    if (cfg.remoteUrl || cfg.promUrl) updateCaps(caps, hwPart);
+    if (remoteLike || cfg.promUrl) updateCaps(caps, hwPart);
     const issue = hw?.issue;
     if (issue && issue !== lastIssue && ctx.hasUI) ctx.ui.notify(issue, "warning");
     lastIssue = issue;
@@ -322,7 +349,7 @@ export default function (pi: ExtensionAPI) {
 
     // Tell the user exactly what is missing / how to make pi-top useful.
     if (ctx.hasUI) {
-      const notice = setupNotice(evaluateRequirements(caps, cfg));
+      const notice = setupNotice(evaluateRequirements(caps, { ...cfg, sharedActive }));
       if (notice) ctx.ui.notify(notice, "warning");
     }
 
@@ -396,7 +423,7 @@ export default function (pi: ExtensionAPI) {
     description: "Diagnose pi-top: detected sources, config, and what to install",
     handler: async (_args, ctx) => {
       await detect(true); // re-probe live
-      const reqs = evaluateRequirements(caps, cfg);
+      const reqs = evaluateRequirements(caps, { ...cfg, sharedActive });
       const lines: string[] = [`pi-top doctor (os: ${caps.os})`, "Sources:"];
       if (hw?.issue) lines.push(hw.issue);
       if (!cfg.remoteUrl) lines.push(`Server discovery: ${discovery.describe() || 'no match'}; pin with PI_TOP_SERVER and PI_TOP_PORT.`);
@@ -415,6 +442,8 @@ export default function (pi: ExtensionAPI) {
         } catch { /* older or offline daemon */ }
       } else if (cfg.promUrl) {
         lines.push(`Scope: REMOTE hardware via Prometheus (${cfg.promUrl}${cfg.promInstance ? `, instance=~"${cfg.promInstance}"` : ""}).`);
+      } else if (sharedActive) {
+        lines.push(`Scope: SHARED local daemon (http://127.0.0.1:${cfg.sharedPort}) — collectors run once and are shared across all Pi processes on this host. Opt out with PI_TOP_SHARED=off.`);
       } else {
         lines.push(
           `Scope: pi-top reads THIS host's hardware (where Pi runs). For a remote GPU host use PI_TOP_PROM_URL (Prometheus) or PI_TOP_HOST for the server — see README.`,

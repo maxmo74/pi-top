@@ -2,6 +2,10 @@
 
 All notable changes to `pi-top` are documented here.
 
+## [0.7.0]
+
+- **Shared-daemon mode** (`PI_TOP_SHARED=1`): many Pi processes on one host now share a single set of collectors. The first Pi spawns a detached `pi-top serve` (via `process.execPath`, no shell/PATH assumptions — identical on macOS and Linux); the rest attach to it. This collapses N× hardware + server + `lsof` polling down to 1×. The daemon self-reaps ~2 minutes after the last Pi stops polling, so nothing is left orphaned. Falls back to in-process collection if the daemon can't start. Opt out with `PI_TOP_SHARED=off` (default).
+
 ## [0.6.8]
 
 - Retry Prometheus discovery after startup outages and refresh exporter detection every minute.

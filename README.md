@@ -130,6 +130,8 @@ Set via environment variables before launching Pi:
 | `PI_TOP_PROM_INSTANCE` | _(unset)_ | Prometheus `instance=~"…"` selector to pick the GPU host |
 | `PI_TOP_REMOTE` | _(unset)_ | pi-top **daemon** URL — if set, hardware **and** server come from it (remote mode) |
 | `PI_TOP_REMOTE_TOKEN` | _(unset)_ | Bearer token matching the daemon's `--token` |
+| `PI_TOP_SHARED` | `off` | `1` = share one local daemon across all Pi processes on this host (see **Multi-Pi**) |
+| `PI_TOP_SHARED_PORT` | `8799` | Loopback port for the shared daemon |
 
 Examples:
 
@@ -247,6 +249,24 @@ ssh -L 8787:localhost:8787 gpuhost     # then PI_TOP_REMOTE=http://localhost:878
 
 > **Daemon vs Prometheus:** use the **daemon** when the host isn't in Prometheus; use **Prometheus** (`PI_TOP_PROM_URL`) when it already is. They're mutually exclusive; if both are set, the daemon (`PI_TOP_REMOTE`) wins.
 
+## Running many Pi processes on one host
+
+By default each Pi process runs its own collectors, so N Pi windows mean N× `macmon`/`nvidia-smi`/`/proc` reads, N× server polls, and N× `lsof` every interval. On a single GPU host that's wasteful.
+
+Set **`PI_TOP_SHARED=1`** and all Pi processes on the host share **one** daemon instead: the first Pi to start spawns a detached `pi-top serve` on loopback `:8799`; every other Pi attaches to it. Hardware, server, and `lsof` are then collected **once**, not once-per-Pi.
+
+```bash
+PI_TOP_SHARED=1 pi   # in every Pi terminal on this host
+```
+
+- The daemon **binds loopback only** and needs no token (same posture as the manual daemon).
+- It **self-reaps ~2 minutes** after the last Pi stops polling, so nothing is left orphaned when you close your terminals.
+- Spawn uses the same `node` running Pi (`process.execPath`) — no shell or PATH assumptions, so it behaves identically on **macOS and Linux**.
+- If the daemon can't start (port busy in a way it can't recover, unsupported env), pi-top silently falls back to in-process collection.
+- Opt out with `PI_TOP_SHARED=off` (the default). Use `PI_TOP_SHARED_PORT` to move the port. `/pi-top-doctor` shows `Scope: SHARED local daemon` when active.
+
+This is the local-host counterpart to the remote daemon above: `PI_TOP_REMOTE` points at a daemon on *another* host; `PI_TOP_SHARED` runs and shares one on *this* host.
+
 ## Architecture (provider pattern)
 
 Adding a new OS, GPU, or server means implementing one small interface — the UI, polling, detection, and alerts stay untouched:
@@ -268,6 +288,7 @@ extensions/pi-top/
     ├── hw-linux.ts       # Linux via /proc + nvidia
     ├── hw-prometheus.ts  # remote hw via Prometheus PromQL
     ├── hw-remote.ts      # remote hw+server via pi-top daemon
+    ├── shared-daemon.ts  # spawn/attach a shared local daemon (multi-Pi dedup)
     ├── proc.ts           # Linux /proc CPU/RAM/swap
     ├── gpu-nvidia.ts     # nvidia-smi
     ├── gpu-amd.ts        # amdgpu sysfs (ROCm + Vulkan) with rocm-smi fallback
@@ -293,6 +314,7 @@ To add, say, AMD GPU support: add `providers/gpu-amd.ts`, detect `rocm-smi` in `
 - [x] llama.cpp server provider
 - [x] **Remote hardware via Prometheus** (`PI_TOP_PROM_URL`) — read a host already scraped by Prometheus, no agent
 - [x] **Remote daemon** (`pi-top serve`) — same npm package, different entry; for hosts not already in Prometheus
+- [x] **Shared-daemon mode** (`PI_TOP_SHARED=1`) — many Pi processes on one host share one daemon's collectors (auto-spawn + self-reap)
 - [x] **AMD GPU** — via amdgpu sysfs (works for ROCm **and Vulkan**), `rocm-smi` fallback
 - [x] **Ollama**, **TGI**, and generic **OpenAI-compatible** server providers
 - [ ] Multi-GPU aggregation / per-GPU breakdown

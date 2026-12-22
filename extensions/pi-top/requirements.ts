@@ -18,9 +18,28 @@ export interface Requirement {
  */
 export function evaluateRequirements(
   caps: Capabilities,
-  cfg: { host: string; port?: number; server: ServerKind; promUrl?: string; remoteUrl?: string },
+  cfg: { host: string; port?: number; server: ServerKind; promUrl?: string; remoteUrl?: string; sharedActive?: boolean; sharedPort?: number },
 ): Requirement[] {
   const reqs: Requirement[] = [];
+
+  if (cfg.sharedActive) {
+    // Shared mode: one local daemon serves every Pi process on this host.
+    reqs.push({
+      key: "shared",
+      label: `Hardware (shared pi-top daemon @ http://127.0.0.1:${cfg.sharedPort ?? 8799})`,
+      present: caps.system || caps.gpu,
+      required: true,
+      hint: "shared daemon did not start — check the port is free, or set PI_TOP_SHARED=off to read hardware locally",
+    });
+    reqs.push({
+      key: "server",
+      label: "Server (reported by shared daemon)",
+      present: caps.server,
+      required: false,
+      hint: "start your model server on this host",
+    });
+    return reqs;
+  }
 
   if (cfg.remoteUrl) {
     // Remote mode: a pi-top daemon on the GPU host provides everything.
@@ -96,7 +115,7 @@ export function evaluateRequirements(
     label: `Server (${serverLabel} @ ${cfg.host}:${cfg.port ?? (cfg.promUrl ? 18971 : 'auto')})`,
     present: caps.server,
     required: false,
-    hint: `start your ${serverLabel} server, or set PI_TOP_SERVER / PI_TOP_PORT (omlx:18971, vllm:8000, llama.cpp:8080)`,
+    hint: `start your model server (${serverLabel}), or set PI_TOP_SERVER / PI_TOP_PORT (omlx:18971, vllm:8000, llama.cpp:8080)`,
   });
 
   return reqs;

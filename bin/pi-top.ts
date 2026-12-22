@@ -27,7 +27,8 @@ function usage(): void {
       "  serve   Run the metrics daemon on this (GPU/model) host",
       "",
       "  pi-top serve [--host 127.0.0.1] [--port 8787] [--token SECRET]",
-      "               [--server auto|omlx|vllm|llamacpp|ollama|tgi|openai] [--server-port PORT]",
+      "               [--server auto|omlx|vllm|llamacpp|ollama|tgi|openai] [--server-port PORT] [--idle MS]",
+      "  --idle MS  exit after MS ms with no requests (Pi's shared-daemon mode self-reaps).",
       "  By default discover servers on this host's loopback interface. --server-port pins one port.",
       "",
       "  Then on the Pi machine:",
@@ -43,6 +44,9 @@ if (cmd === "serve") {
   const server = (flag("server", "auto") as ServerKind) || "auto";
   const rawPort = flag("server-port");
   const serverPort = rawPort === undefined ? undefined : Number(rawPort);
+  const rawIdle = flag("idle");
+  const idleMs = rawIdle === undefined ? undefined : Number(rawIdle);
+  if (idleMs !== undefined && (!Number.isFinite(idleMs) || idleMs < 0)) { console.error('invalid --idle'); process.exit(1); }
   if (serverPort !== undefined && (!Number.isInteger(serverPort) || serverPort < 1 || serverPort > 65535)) {
     console.error('invalid --server-port'); process.exit(1);
   }
@@ -53,7 +57,7 @@ if (cmd === "serve") {
     process.exit(1);
   }
 
-  startDaemon({ host, port, token, server, serverPort })
+  startDaemon({ host, port, token, server, serverPort, idleMs })
     .then(() => {
       console.log(`pi-top daemon listening on http://${host}:${port}  (/metrics, /health)`);
     })

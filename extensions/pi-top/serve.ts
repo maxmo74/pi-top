@@ -25,6 +25,10 @@ export interface ServeOptions {
   token?: string;
   server: ServerKind;
   serverPort?: number;
+  /** Exit after this many ms with no requests (0/undefined = run forever). */
+  idleMs?: number;
+  /** Override the idle action (tests). Defaults to process.exit(0). */
+  onIdle?: () => void;
 }
 
 export async function startDaemon(opts: ServeOptions): Promise<http.Server> {
@@ -49,7 +53,16 @@ export async function startDaemon(opts: ServeOptions): Promise<http.Server> {
     return { v: 1, ts: Date.now(), ...hwPart, ...serverPart };
   }
 
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  const armIdle = () => {
+    if (!opts.idleMs) return;
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => { httpServer.close(); (opts.onIdle ?? (() => process.exit(0)))(); }, opts.idleMs);
+    idleTimer.unref?.();
+  };
+
   const httpServer = http.createServer(async (req, res) => {
+    armIdle();
     const path = req.url?.split("?", 1)[0];
     if (path === "/health") {
       res.writeHead(200, { "content-type": "text/plain" });
@@ -81,5 +94,6 @@ export async function startDaemon(opts: ServeOptions): Promise<http.Server> {
   });
 
   await new Promise<void>((resolve, reject) => { httpServer.once("error", reject); httpServer.listen(opts.port, opts.host, resolve); });
+  armIdle();
   return httpServer;
 }
