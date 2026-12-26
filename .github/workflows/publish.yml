@@ -32,6 +32,11 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-24.04
+    # A tag push alone cannot publish. The run pauses here until a reviewer approves it on GitHub, so
+    # a stolen credential cannot ship a build to installs without also clicking that approval. This is
+    # worth something only while the named environment keeps a required reviewer: GitHub creates a
+    # missing environment with none rather than failing the run, which would make the gate decorative.
+    environment: macstudio-publish
     concurrency:
       group: publish-npm
       cancel-in-progress: false
