@@ -242,7 +242,7 @@ export default function (pi: ExtensionAPI) {
   function activity(m: Partial<Metrics>): string {
     const counts = [m.activeRequests != null && `${m.activeRequests} active`, m.queuedRequests != null && `${m.queuedRequests} queued`].filter(Boolean);
     if (!serverFields.some(k => k in m)) return "Server unavailable";
-    return counts.length ? counts.join(" / ") : `${m.connections ?? "—"} client proc.`;
+    return counts.length ? counts.join(" / ") : `${m.connections ?? "—"} sessions`;
   }
 
   function modelLabel(m: Partial<Metrics>): string {

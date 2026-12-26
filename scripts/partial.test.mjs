@@ -68,5 +68,5 @@ test('remote UI discovers sparse metrics, labels VRAM and distinguishes missing 
   sample = {gpuMemTotalGB:24,ramPressurePct:20,unifiedMemory:true};
   await poll();
   assert.match(footer,/⚪.*—\/24G.*Server unavailable/);
-  assert.doesNotMatch(footer,/VRAM|0 client/);
+  assert.doesNotMatch(footer,/VRAM|0 sessions/);
 });

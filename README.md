@@ -5,12 +5,12 @@ Cross-platform **hardware + local-LLM-server resource monitor** for [Pi](https:/
 A live glance at CPU / GPU / RAM / swap and your local inference server, right inside the Pi TUI — so you can tell whether your model is saturating the GPU, whether KV cache is eating your RAM, or whether a second model just got loaded when it shouldn't have.
 
 ```
-🟢 CPU 3% │ GPU 99% │ RAM 78% │ 190/256G │ 67° │ Mac 48.0W │ 2 client proc.
+🟢 CPU 3% │ GPU 99% │ RAM 78% │ 190/256G │ 67° │ Mac 48.0W │ 2 sessions
 ```
 
 - **Footer** — one compact status line, on macOS, `Mac …W` is the system power reported by macmon (not AC wall power). If unavailable, `GPU …W` shows GPU-only draw when reported.
 - **GPU memory** — `VRAM 21/24G` means 21 GiB used out of 24 GiB on a discrete GPU. Apple Silicon shares system RAM, so its memory reading stays unlabelled.
-- **Missing data** — `—` means no reading. `Server unavailable` means a previously detected server returned no metrics; `0 client proc.` is a measured count. Missing readings do not reset threshold alerts.
+- **Missing data** — `—` means no reading. `Server unavailable` means a previously detected server returned no metrics; `0 sessions` is a measured count. Missing readings do not reset threshold alerts.
 - **Detail panel** — toggle with `/pi-top` (hidden by default).
 - **Alerts** — toast notifications when RAM pressure, swap, GPU memory, or KV cache cross a threshold (deduplicated, no spam).
 - **Setup guidance** — tells you exactly what to install or configure when a source is missing (on launch/reload, and any time via `/pi-top-doctor`).
