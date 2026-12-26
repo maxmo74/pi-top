@@ -31,6 +31,42 @@ test('shared mode attaches to a running daemon and skips local server discovery'
   assert.ok(urls.every(u => u.startsWith('http://127.0.0.1:8799')), urls.join(','));
 });
 
+test('shared mode is ON by default (PI_TOP_SHARED unset)', async t => {
+  const prev = { PI_TOP_SHARED: process.env.PI_TOP_SHARED, PI_TOP_REMOTE: process.env.PI_TOP_REMOTE, PI_TOP_PROM_URL: process.env.PI_TOP_PROM_URL };
+  delete process.env.PI_TOP_SHARED; process.env.PI_TOP_REMOTE = ''; process.env.PI_TOP_PROM_URL = '';
+  t.after(() => { for (const [k, v] of Object.entries(prev)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
+  const urls = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    urls.push(url);
+    if (url.endsWith('/health')) return new Response('ok');
+    if (url.endsWith('/metrics')) return Response.json({ v: 1, cpuUtil: 7, ramPressurePct: 30, gpuUtil: 9, gpuMemTotalGB: 16, gpuMemUsedGB: 2 });
+    return new Response(null, { status: 404 });
+  });
+  const events = {}, commands = {}; let footer;
+  extension({ on: (k, v) => (events[k] = v), registerCommand: (k, v) => (commands[k] = v.handler) });
+  const ctx = { mode: 'tui', hasUI: true, ui: { notify() {}, setStatus: (_, m) => (footer = m) } };
+  await events.session_start({}, ctx);
+  t.after(() => events.session_shutdown({}, ctx));
+  await commands['pi-top-status']('', ctx);
+  assert.match(footer, /CPU 7%/); // data came from the shared daemon, not local collectors
+  assert.ok(urls.every(u => u.startsWith('http://127.0.0.1:8799')), urls.join(','));
+});
+
+test('PI_TOP_SHARED=off disables shared mode and does not touch the shared port', async t => {
+  const prev = { PI_TOP_SHARED: process.env.PI_TOP_SHARED, PI_TOP_REMOTE: process.env.PI_TOP_REMOTE, PI_TOP_PROM_URL: process.env.PI_TOP_PROM_URL };
+  process.env.PI_TOP_SHARED = 'off'; process.env.PI_TOP_REMOTE = ''; process.env.PI_TOP_PROM_URL = '';
+  t.after(() => { for (const [k, v] of Object.entries(prev)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
+  const urls = [];
+  t.mock.method(globalThis, 'fetch', async url => { urls.push(url); return new Response(null, { status: 404 }); });
+  const events = {}, commands = {};
+  extension({ on: (k, v) => (events[k] = v), registerCommand: (k, v) => (commands[k] = v.handler) });
+  const ctx = { mode: 'tui', hasUI: true, ui: { notify() {}, setStatus() {} } };
+  await events.session_start({}, ctx);
+  t.after(() => events.session_shutdown({}, ctx));
+  await commands['pi-top-status']('', ctx);
+  assert.ok(!urls.some(u => u.includes(':8799')), 'off must never contact the shared port: ' + urls.join(','));
+});
+
 test('ensureSharedDaemon returns the URL of an already-running daemon without spawning', async t => {
   let health = 0;
   t.mock.method(globalThis, 'fetch', async url => { if (url.endsWith('/health')) { health++; return new Response('ok'); } return new Response(null, { status: 404 }); });

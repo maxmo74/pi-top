@@ -88,7 +88,7 @@ function loadConfig(): Config {
     promInstance: process.env.PI_TOP_PROM_INSTANCE || "",
     remoteUrl: (process.env.PI_TOP_REMOTE || "").replace(/\/$/, ""),
     remoteToken: process.env.PI_TOP_REMOTE_TOKEN || undefined,
-    shared: ["1", "true", "yes", "on"].includes((process.env.PI_TOP_SHARED || "").toLowerCase()),
+    shared: !["0", "false", "no", "off"].includes((process.env.PI_TOP_SHARED || "").toLowerCase()),
     sharedPort: envNum("PI_TOP_SHARED_PORT", 8799),
   };
 }

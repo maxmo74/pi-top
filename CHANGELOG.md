@@ -2,6 +2,10 @@
 
 All notable changes to `pi-top` are documented here.
 
+## [0.8.0]
+
+- **Shared-daemon mode is now ON by default.** All Pi processes on one host share a single collector process (auto-spawn + auto-attach + self-reap), so hardware/server/`lsof` are polled once instead of once-per-Pi. Disable with `PI_TOP_SHARED=off`. Loopback-only, no token, silent fallback to in-process collection if the daemon can't start.
+
 ## [0.7.1]
 
 - Rename the connection-count label from `N client proc.` to `N sessions` (clearer; same meaning — client processes connected to the server).
