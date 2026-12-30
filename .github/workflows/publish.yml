@@ -36,7 +36,7 @@ jobs:
     # a stolen credential cannot ship a build to installs without also clicking that approval. This is
     # worth something only while the named environment keeps a required reviewer: GitHub creates a
     # missing environment with none rather than failing the run, which would make the gate decorative.
-    environment: macstudio-publish
+    environment: npm-publish-approval
     concurrency:
       group: publish-npm
       cancel-in-progress: false
